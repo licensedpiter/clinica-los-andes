@@ -110,6 +110,11 @@ antes el mismo código había funcionado (run `49158753619`):
 RegionalAllocationFailed: We do not have sufficient capacity for the requested compute size in this region.
 ```
 
+Después se probó sin zona fija (run `49171614243`) y con un tamaño mayor, `B_Standard_B2s`
+(run `49172047596`): el mismo error. La falta de capacidad era de toda la región para PostgreSQL
+Burstable, no de una zona. Se destruyó lo creado (run `49172450454`) para no gastar crédito y se
+reintentó más tarde.
+
 **Decisión:** no fijar la zona del servidor (`zona_bd = null`); Azure lo ubica en una zona con
 capacidad. La API sigue repartida en dos zonas; la base de datos está en una sola zona en cualquier
 caso (sin alta disponibilidad, que Burstable no ofrece), así que no se pierde resiliencia.
