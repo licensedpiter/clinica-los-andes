@@ -47,3 +47,36 @@ Secrets, caduca en 1 año y el service principal no se usa para nada fuera de es
 
 **Cómo volver a la solución ideal:** en una suscripción de otro directorio, poner
 `usar_identidad_administrada = true` (y `cmk_habilitado = true`) en el `.tfvars` y ejecutar `apply`.
+
+---
+
+## L2. Sin zonas de disponibilidad en la región más cercana
+
+**Qué pasó:** con la región `brazilsouth` el clúster falló al pedir nodos en las zonas 1 y 2:
+
+```
+AvailabilityZoneNotSupported: The zone(s) '2' for resource 'sistema' is not supported.
+The supported zones for location 'brazilsouth' are ''
+```
+
+**Evidencia:** el workflow (`plan`) consulta, para cada región permitida por la política de Azure for
+Students, qué tamaños de VM de 2 vCPU están habilitados para la suscripción y en qué zonas
+(`Microsoft.Compute/skus`). Resultado (13/12/2026):
+
+| Región | B2s | B2s_v2 | B2as_v2 | D2s_v5 | D2as_v5 |
+|---|---|---|---|---|---|
+| brazilsouth | ❌ | ❌ | ❌ | ❌ | ❌ |
+| francecentral | ❌ | ❌ | ❌ | ❌ | ❌ |
+| belgiumcentral | ❌ | ❌ | ❌ | ❌ | ❌ |
+| northcentralus | ❌ | ❌ | sin zonas | ❌ | sin zonas |
+| **southafricanorth** | ❌ | **✅ zonas 1-3** | ✅ zonas 1-3 | ✅ zonas 1-3 | ✅ zonas 1-3 |
+
+❌ = `NotAvailableForSubscription` (restricción de la oferta Azure for Students).
+
+**Decisión:** `southafricanorth` con `Standard_B2s_v2` (2 vCPU, 8 GB). Es la única región permitida que
+ofrece zonas para un tamaño de 2 vCPU, lo que permite 2 nodos en zonas distintas dentro de la
+cuota de 4 vCPU (requisito 3).
+
+**Consecuencia:** más latencia de red desde Bolivia que una región de Sudamérica. No afecta la
+latencia medida por la API (`p95 < 500 ms` se mide en el servidor), pero sí la que percibe el
+paciente. En producción real se elegiría `brazilsouth` con una suscripción de pago.

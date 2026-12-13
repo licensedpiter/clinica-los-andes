@@ -21,7 +21,7 @@ variable "zonas" {
 variable "tamano_nodo" {
   description = "Tamaño de VM de los nodos (2 vCPU: 2 nodos = 4 vCPU, la cuota de Azure for Students)"
   type        = string
-  default     = "Standard_B2s"
+  default     = "Standard_B2s_v2"
 }
 
 variable "cantidad_nodos" {
