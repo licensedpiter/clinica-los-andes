@@ -83,9 +83,9 @@ variable "almacenamiento_bd_mb" {
 }
 
 variable "zona_bd" {
-  description = "Zona de disponibilidad del servidor PostgreSQL"
+  description = "Zona del servidor PostgreSQL. null = Azure elige la zona con capacidad (ver docs/limitaciones.md, L3)"
   type        = string
-  default     = "1"
+  default     = null
 }
 
 variable "retencion_respaldos_dias" {

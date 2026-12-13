@@ -97,3 +97,19 @@ cuota de 4 vCPU (requisito 3).
 **Consecuencia:** más latencia de red desde Bolivia que una región de Sudamérica. No afecta la
 latencia medida por la API (`p95 < 500 ms` se mide en el servidor), pero sí la que percibe el
 paciente. En producción real se elegiría `brazilsouth` con una suscripción de pago.
+
+---
+
+## L3. Falta de capacidad para PostgreSQL en la zona 1 de southafricanorth
+
+**Qué pasó:** el 13/12/2026, con el servidor fijado en la zona 1, la creación de PostgreSQL Flexible
+(`B_Standard_B1ms`) falló dos veces seguidas (runs `49170072152` y `49171156518`), aunque una hora
+antes el mismo código había funcionado (run `49158753619`):
+
+```
+RegionalAllocationFailed: We do not have sufficient capacity for the requested compute size in this region.
+```
+
+**Decisión:** no fijar la zona del servidor (`zona_bd = null`); Azure lo ubica en una zona con
+capacidad. La API sigue repartida en dos zonas; la base de datos está en una sola zona en cualquier
+caso (sin alta disponibilidad, que Burstable no ofrece), así que no se pierde resiliencia.
