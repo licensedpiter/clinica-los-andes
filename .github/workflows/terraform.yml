@@ -41,6 +41,59 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # ---------- Bloque 3: imagen de la API ----------
+      # Se construye y escanea ANTES de tocar Azure: si la imagen tiene vulnerabilidades críticas,
+      # el pipeline se detiene sin crear ni cambiar nada. En `plan` sirve como chequeo (no se sube).
+      - name: Construir la imagen de la API
+        if: inputs.accion != 'destroy'
+        working-directory: app
+        run: |
+          echo "TAG=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          docker build --pull -t "citas-api:${GITHUB_SHA::7}" .
+          docker image ls citas-api
+
+      # Trivy se ejecuta con su imagen oficial y una versión fija. No se usa aquasecurity/trivy-action:
+      # sus tags fueron reemplazados por malware en marzo de 2026 (CVE-2026-33634) y este job tiene
+      # acceso a Azure. Política: falla con vulnerabilidades CRITICAL que ya tienen parche;
+      # las HIGH y las que no tienen parche quedan en el reporte (artefacto "trivy").
+      - name: Escanear la imagen con Trivy
+        if: inputs.accion != 'destroy'
+        working-directory: .
+        env:
+          TRIVY_IMAGEN: ghcr.io/aquasecurity/trivy:0.76.1
+        run: |
+          mkdir -p trivy
+          trivy() {
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              -v trivy-cache:/root/.cache -v "$PWD/trivy:/salida" "$TRIVY_IMAGEN" "$@"
+          }
+          trivy image --scanners vuln --format json --output /salida/trivy.json "citas-api:$TAG"
+          trivy convert --format table --severity HIGH,CRITICAL --output /salida/trivy.txt /salida/trivy.json
+          cat trivy/trivy.txt
+
+          CRITICAS=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL" and (.FixedVersion // "") != "")] | length' trivy/trivy.json)
+          ALTAS=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "HIGH")] | length' trivy/trivy.json)
+          {
+            echo "### Trivy · citas-api:$TAG"
+            echo "| Severidad | Cantidad |"
+            echo "|---|---|"
+            echo "| CRITICAL con parche (bloquean) | $CRITICAS |"
+            echo "| HIGH (se reportan) | $ALTAS |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$CRITICAS" -gt 0 ]; then
+            echo "::error::La imagen tiene $CRITICAS vulnerabilidades CRITICAL con parche disponible"
+            jq -r '.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL" and (.FixedVersion // "") != "") | "\(.VulnerabilityID)  \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion)"' trivy/trivy.json
+            exit 1
+          fi
+
+      - name: Guardar el reporte de Trivy
+        if: always() && inputs.accion != 'destroy'
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-${{ inputs.entorno }}-${{ github.run_number }}
+          path: trivy/
+          if-no-files-found: ignore
+
       - uses: azure/login@v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -120,6 +173,68 @@ jobs:
             exit 1
           fi
           kubectl -n "$NS" logs job/verificar-bd
+
+      # ---------- Bloque 3: subir la imagen y desplegar la API ----------
+      - name: Subir la imagen al ACR
+        if: inputs.accion == 'apply'
+        run: |
+          ACR=$(terraform output -raw acr_servidor)
+          docker tag "citas-api:$TAG" "$ACR/citas-api:$TAG"
+          # Entra al ACR con el token de Azure AD del service principal (sin usuario administrador).
+          # El permiso AcrPush recién creado puede tardar unos minutos en propagarse: se reintenta.
+          for intento in 1 2 3 4 5 6; do
+            if az acr login --name "$(terraform output -raw acr_nombre)" && docker push "$ACR/citas-api:$TAG"; then
+              break
+            fi
+            [ "$intento" -eq 6 ] && exit 1
+            echo "Intento $intento fallido, se reintenta en 30 s"
+            sleep 30
+          done
+          az acr repository show-tags -n "$(terraform output -raw acr_nombre)" --repository citas-api --orderby time_desc -o table
+
+      - name: Desplegar la API de citas
+        if: inputs.accion == 'apply'
+        run: |
+          NS=$(terraform output -raw namespace_app)
+          terraform output -raw manifiesto_app | sed "s/__TAG__/$TAG/g" > "$RUNNER_TEMP/api-citas.yaml"
+          kubectl apply -f "$RUNNER_TEMP/api-citas.yaml"
+
+          if ! kubectl -n "$NS" rollout status deployment/api-citas --timeout=300s; then
+            kubectl -n "$NS" get pods -l app=api-citas -o wide
+            kubectl -n "$NS" describe pods -l app=api-citas | tail -n 60
+            kubectl -n "$NS" logs -l app=api-citas --tail=30 || true
+            exit 1
+          fi
+
+          echo "== Réplicas por nodo y zona"
+          kubectl -n "$NS" get pods -l app=api-citas -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{"\n"}{end}' |
+          while read -r POD NODO; do
+            echo "$POD  $NODO  zona=$(kubectl get node "$NODO" -o jsonpath='{.metadata.labels.topology\.kubernetes\.io/zone}')"
+          done
+          kubectl -n "$NS" get deployment,pdb,hpa,service
+
+          echo "== IP pública del balanceador"
+          IP=""
+          for i in $(seq 1 30); do
+            IP=$(kubectl -n "$NS" get service api-citas -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+            [ -n "$IP" ] && break
+            sleep 10
+          done
+          if [ -z "$IP" ]; then
+            kubectl -n "$NS" describe service api-citas
+            exit 1
+          fi
+          echo "API: http://$IP"
+
+          echo "== Prueba desde Internet"
+          curl -fsS --retry 12 --retry-delay 5 --retry-all-errors "http://$IP/ready"; echo
+          curl -fsS "http://$IP/"; echo
+          curl -fsS -X POST "http://$IP/citas/demo?n=1"; echo
+          echo "== Log de la cita creada (nombre y CI enmascarados, MASCARAR_DATOS=true)"
+          sleep 2
+          kubectl -n "$NS" logs -l app=api-citas --tail=200 | grep '"evento": "cita_creada"' | tail -n 1
+
+          echo "### API de citas: http://$IP (imagen \`citas-api:$TAG\`)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: terraform destroy
         if: inputs.accion == 'destroy'

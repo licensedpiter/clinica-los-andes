@@ -1,0 +1,166 @@
+# Generado por Terraform (output manifiesto_app). No editar a mano.
+# API de citas (bloque 3): Deployment repartido en zonas, PDB, HPA y Service LoadBalancer.
+# El workflow reemplaza __TAG__ por el tag de la imagen que acaba de construir, escanear con Trivy
+# y subir al ACR (el SHA corto del commit), y aplica el resultado con kubectl.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-citas
+  namespace: ${namespace}
+  labels:
+    app: api-citas
+spec:
+  replicas: ${replicas_min} # punto de partida; después manda el HPA
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: api-citas
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0 # nunca baja de las réplicas deseadas durante una actualización
+  template:
+    metadata:
+      labels:
+        app: api-citas
+    spec:
+      # Una réplica por zona como mínimo: si cae una zona, la otra sigue atendiendo.
+      # zone es obligatorio (DoNotSchedule); el reparto por nodo es preferente.
+      # nodeTaintsPolicy Honor: un nodo caído o en drain (con taint) no cuenta como zona, así las
+      # réplicas que se pierden se vuelven a crear en la zona sana en vez de quedar en Pending.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels: { app: api-citas }
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: api-citas }
+      terminationGracePeriodSeconds: 30
+      automountServiceAccountToken: false # la API no habla con Kubernetes
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001 # usuario "app" del Dockerfile
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: api
+          image: ${acr}/citas-api:__TAG__
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - { name: APP_VERSION, value: "__TAG__" }
+            - { name: DB_HOST, value: "${bd_host}" }
+            - { name: DB_NAME, value: "${bd_nombre}" }
+            - { name: DB_USER, value: "${bd_usuario}" }
+            - { name: DB_SSLMODE, value: require }
+            - { name: DB_PASSWORD_FILE, value: /mnt/secretos/db-password }
+            # Nombre y CI del paciente enmascarados en los logs (protección de datos).
+            - { name: MASCARAR_DATOS, value: "${mascarar_datos}" }
+          # Requests: lo que el scheduler reserva y la base del % de CPU del HPA.
+          # Límite de memoria: POST /memoria lo supera y el pod termina en OOMKilled (prueba).
+          resources:
+            requests: { cpu: ${cpu_request}, memory: ${memoria_request} }
+            limits: { cpu: ${cpu_limite}, memory: ${memoria_limite} }
+          # Arranque: hasta 60 s para que el proceso responda; mientras tanto no corren las otras sondas.
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            failureThreshold: 12
+          # Vida: solo mira el proceso (no la base de datos). Si falla 3 veces, se reinicia el contenedor.
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # Disponibilidad: exige llegar a PostgreSQL. Si falla, el pod sale del balanceador sin reiniciarse.
+          readinessProbe:
+            httpGet: { path: /ready, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          lifecycle:
+            # Da tiempo a que el balanceador deje de mandar tráfico antes de que gunicorn se detenga.
+            preStop:
+              exec: { command: ["sleep", "5"] }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: secretos, mountPath: /mnt/secretos, readOnly: true }
+            - { name: tmp, mountPath: /tmp } # gunicorn necesita un directorio temporal escribible
+      volumes:
+        - name: secretos
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: kv-clinica
+%{ if !identidad_administrada ~}
+            nodePublishSecretRef:
+              name: secrets-store-creds # limitación L1
+%{ endif ~}
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+---
+# Durante un mantenimiento (drain de un nodo, actualización de AKS) siempre queda al menos una réplica.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api-citas
+  namespace: ${namespace}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: api-citas }
+---
+# Autoescalado por CPU (metrics-server viene incluido en AKS).
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api-citas
+  namespace: ${namespace}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: api-citas
+  minReplicas: ${replicas_min}
+  maxReplicas: ${replicas_max}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: ${cpu_objetivo} }
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - { type: Pods, value: 2, periodSeconds: 30 }
+    scaleDown:
+      stabilizationWindowSeconds: 120 # evita subir y bajar réplicas a cada rato
+      policies:
+        - { type: Pods, value: 1, periodSeconds: 60 }
+---
+# Entrada pública: balanceador estándar de Azure (IP pública con zonas), puerto 80 -> 8080.
+# El NSG de snet-aks ya permite TCP 80 desde Internet (módulo red).
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-citas
+  namespace: ${namespace}
+  labels:
+    app: api-citas
+spec:
+  type: LoadBalancer
+  selector:
+    app: api-citas
+  ports:
+    - { name: http, port: 80, targetPort: http, protocol: TCP }

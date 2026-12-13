@@ -36,3 +36,13 @@ output "manifiesto_secretos" {
 output "manifiesto_verificacion" {
   value = templatefile("${path.module}/plantillas/verificar-bd.yaml.tftpl", local.datos_manifiestos)
 }
+
+# ---------- Bloque 3 ----------
+output "acr_nombre" {
+  value = azurerm_container_registry.acr.name
+}
+
+output "manifiesto_app" {
+  description = "Deployment, PDB, HPA y Service de la API. El workflow reemplaza __TAG__ por el tag de la imagen"
+  value       = templatefile("${path.module}/plantillas/api-citas.yaml.tftpl", local.datos_app)
+}

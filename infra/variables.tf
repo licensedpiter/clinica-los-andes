@@ -123,3 +123,48 @@ variable "version_chart_csi" {
   type        = string
   default     = null
 }
+
+# ---------- API de citas (bloque 3) ----------
+variable "replicas_min" {
+  description = "Réplicas mínimas de la API (al menos 2: una por zona)"
+  type        = number
+  default     = 2
+  validation {
+    condition     = var.replicas_min >= 2
+    error_message = "Se necesitan al menos 2 réplicas para tener una en cada zona."
+  }
+}
+
+variable "replicas_max" {
+  description = "Réplicas máximas del HPA (6 x 150m de CPU entran en 2 nodos de 2 vCPU)"
+  type        = number
+  default     = 6
+}
+
+variable "cpu_objetivo_hpa" {
+  description = "% de uso de CPU (sobre el request) a partir del cual el HPA agrega réplicas"
+  type        = number
+  default     = 60
+}
+
+variable "recursos_api" {
+  description = "Requests y límites del contenedor de la API"
+  type = object({
+    cpu_request     = string
+    cpu_limite      = string
+    memoria_request = string
+    memoria_limite  = string
+  })
+  default = {
+    cpu_request     = "150m"
+    cpu_limite      = "500m"
+    memoria_request = "128Mi"
+    memoria_limite  = "256Mi"
+  }
+}
+
+variable "mascarar_datos" {
+  description = "Enmascarar nombre y CI de los pacientes en los logs de la API (MASCARAR_DATOS)"
+  type        = bool
+  default     = true
+}
