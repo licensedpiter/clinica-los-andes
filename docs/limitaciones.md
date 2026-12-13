@@ -113,7 +113,8 @@ RegionalAllocationFailed: We do not have sufficient capacity for the requested c
 Después se probó sin zona fija (run `49171614243`) y con un tamaño mayor, `B_Standard_B2s`
 (run `49172047596`): el mismo error. La falta de capacidad era de toda la región para PostgreSQL
 Burstable, no de una zona. Se destruyó lo creado (run `49172450454`) para no gastar crédito y se
-reintentó más tarde.
+reintentó más tarde: a las 19:35 (run `49178915290`) seguía sin capacidad, mientras que todo lo
+demás, incluido el monitoreo del bloque 4, se creó bien. Se destruyó de nuevo (run `49179939956`).
 
 **Decisión:** no fijar la zona del servidor (`zona_bd = null`); Azure lo ubica en una zona con
 capacidad. La API sigue repartida en dos zonas; la base de datos está en una sola zona en cualquier
