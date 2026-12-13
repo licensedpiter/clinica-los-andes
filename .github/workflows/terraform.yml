@@ -143,7 +143,7 @@ jobs:
 
       - name: terraform fmt y validate
         run: |
-          terraform fmt -recursive -check || echo "::warning::Hay archivos sin formato (terraform fmt)"
+          terraform fmt -recursive -check -diff || echo "::warning::Hay archivos sin formato (terraform fmt)"
           terraform validate
 
       - name: terraform plan
