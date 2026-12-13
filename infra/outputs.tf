@@ -46,3 +46,8 @@ output "manifiesto_app" {
   description = "Deployment, PDB, HPA y Service de la API. El workflow reemplaza __TAG__ por el tag de la imagen"
   value       = templatefile("${path.module}/plantillas/api-citas.yaml.tftpl", local.datos_app)
 }
+
+# ---------- Bloque 4 ----------
+output "log_analytics_nombre" {
+  value = azurerm_log_analytics_workspace.la.name
+}

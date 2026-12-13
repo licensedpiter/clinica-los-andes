@@ -93,6 +93,16 @@ resource "azurerm_kubernetes_cluster" "aks" {
   oidc_issuer_enabled       = var.usar_identidad_administrada
   workload_identity_enabled = var.usar_identidad_administrada
 
+  # Container Insights (bloque 4). Con service principal (L1) el agente usa la clave del
+  # workspace en vez de una identidad administrada.
+  dynamic "oms_agent" {
+    for_each = var.container_insights ? [1] : []
+    content {
+      log_analytics_workspace_id      = azurerm_log_analytics_workspace.la.id
+      msi_auth_for_monitoring_enabled = var.usar_identidad_administrada
+    }
+  }
+
   dynamic "key_vault_secrets_provider" {
     for_each = var.usar_identidad_administrada ? [1] : []
     content {

@@ -168,3 +168,37 @@ variable "mascarar_datos" {
   type        = bool
   default     = true
 }
+
+# ---------- Monitoreo y alertas (bloque 4) ----------
+variable "container_insights" {
+  description = "Activar Container Insights (logs de contenedores e inventario de pods y nodos)"
+  type        = bool
+  default     = true
+}
+
+variable "correos_alertas" {
+  description = "Correos que reciben las alertas. Se pasa como TF_VAR_correos_alertas='[\"a@b.com\"]'"
+  type        = list(string)
+  default     = []
+}
+
+variable "cuota_diaria_logs_gb" {
+  description = "Tope diario de ingesta de Log Analytics (control de costos)"
+  type        = number
+  default     = 1
+}
+
+variable "slo_disponibilidad_pct" {
+  type    = number
+  default = 99.5
+}
+
+variable "umbral_errores_pct" {
+  type    = number
+  default = 5
+}
+
+variable "umbral_p95_ms" {
+  type    = number
+  default = 500
+}

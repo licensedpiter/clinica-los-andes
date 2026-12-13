@@ -31,6 +31,8 @@ env:
   TF_VAR_aks_sp_secret: ${{ secrets.AKS_SP_SECRET }}
   TF_VAR_aks_sp_object_id: ${{ secrets.AKS_SP_OBJECT_ID }}
   TFVARS: env/${{ inputs.entorno }}.tfvars
+  # Correos de las alertas (variable del repositorio CORREOS_ALERTAS, p. ej. ["a@b.com","c@d.com"]).
+  TF_VAR_correos_alertas: ${{ vars.CORREOS_ALERTAS || '[]' }}
 
 jobs:
   terraform:
