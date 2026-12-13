@@ -16,6 +16,12 @@ infra/
 .github/workflows/        Pipeline de Terraform (plan / apply / destroy)
 ```
 
+## Limitaciones
+
+El directorio de la UDI no permite crear identidades administradas. El código usa un service
+principal en su lugar y deja la solución ideal detrás de interruptores. Detalle y evidencia en
+[docs/limitaciones.md](docs/limitaciones.md).
+
 ## Opción A: desde GitHub Actions
 
 `Actions → terraform → Run workflow`, elegir la acción (`plan`, `apply`, `destroy`) y el entorno.
@@ -29,6 +35,8 @@ Requisitos: Azure CLI, Terraform >= 1.6, kubectl (`az aks install-cli`), Git Bas
 ```bash
 az login
 export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+# Solo en el directorio de la UDI (limitación L1): datos del service principal del clúster
+export TF_VAR_aks_sp_client_id=<appId> TF_VAR_aks_sp_object_id=<objectId> TF_VAR_aks_sp_secret=<secreto>
 REGION=$(grep -E '^ubicacion' infra/env/produccion.tfvars | cut -d'"' -f2)
 eval "$(./scripts/crear-backend.sh "$REGION")"      # define SA=...
 

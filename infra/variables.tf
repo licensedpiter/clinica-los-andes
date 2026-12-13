@@ -38,3 +38,29 @@ variable "propietario" {
   type    = string
   default = "grupo-aas8501"
 }
+
+# ---------- Identidad del clúster (ver docs/limitaciones.md, L1) ----------
+variable "usar_identidad_administrada" {
+  description = "true: identidad administrada (lo ideal). false: service principal, porque el directorio de la UDI no tiene cupo"
+  type        = bool
+  default     = false
+}
+
+variable "aks_sp_client_id" {
+  description = "appId del service principal (solo si usar_identidad_administrada = false). Se pasa como TF_VAR_aks_sp_client_id"
+  type        = string
+  default     = null
+}
+
+variable "aks_sp_secret" {
+  description = "Secreto del service principal. Nunca en el repositorio: se pasa como TF_VAR_aks_sp_secret"
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "aks_sp_object_id" {
+  description = "Object ID del service principal, para darle AcrPull. Se pasa como TF_VAR_aks_sp_object_id"
+  type        = string
+  default     = null
+}

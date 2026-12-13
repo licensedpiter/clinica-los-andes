@@ -26,6 +26,10 @@ env:
   ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
   ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
   ARM_USE_OIDC: "true"
+  # Service principal del clúster (limitación L1): vienen de los secretos del repositorio.
+  TF_VAR_aks_sp_client_id: ${{ secrets.AZURE_CLIENT_ID }}
+  TF_VAR_aks_sp_secret: ${{ secrets.AKS_SP_SECRET }}
+  TF_VAR_aks_sp_object_id: ${{ secrets.AKS_SP_OBJECT_ID }}
   TFVARS: env/${{ inputs.entorno }}.tfvars
 
 jobs:

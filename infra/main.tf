@@ -61,8 +61,22 @@ resource "azurerm_kubernetes_cluster" "aks" {
     tags                        = local.etiquetas
   }
 
-  identity {
-    type = "SystemAssigned"
+  # Identidad del clúster. Lo ideal es una identidad administrada (sin contraseñas), pero el
+  # directorio de la UDI no tiene cupo para crearla (ver docs/limitaciones.md, L1).
+  # Con usar_identidad_administrada = false se usa el service principal ya existente.
+  dynamic "identity" {
+    for_each = var.usar_identidad_administrada ? [1] : []
+    content {
+      type = "SystemAssigned"
+    }
+  }
+
+  dynamic "service_principal" {
+    for_each = var.usar_identidad_administrada ? [] : [1]
+    content {
+      client_id     = var.aks_sp_client_id
+      client_secret = var.aks_sp_secret
+    }
   }
 
   network_profile {
@@ -74,19 +88,26 @@ resource "azurerm_kubernetes_cluster" "aks" {
     load_balancer_sku   = "standard"
   }
 
-  # Preparado para el bloque 2: los pods leen secretos de Key Vault con su propia identidad.
-  oidc_issuer_enabled       = true
-  workload_identity_enabled = true
+  # Lectura de secretos de Key Vault: el add-on de AKS crea otra identidad administrada,
+  # así que solo se activa si hay cupo. Si no, se instala el CSI driver con Helm (bloque 2).
+  oidc_issuer_enabled       = var.usar_identidad_administrada
+  workload_identity_enabled = var.usar_identidad_administrada
 
-  key_vault_secrets_provider {
-    secret_rotation_enabled = true
+  dynamic "key_vault_secrets_provider" {
+    for_each = var.usar_identidad_administrada ? [1] : []
+    content {
+      secret_rotation_enabled = true
+    }
   }
 }
 
-# El clúster descarga imágenes del ACR con su propia identidad (kubelet), sin contraseñas.
+# El clúster descarga imágenes del ACR con su identidad (kubelet o service principal),
+# nunca con el usuario administrador del registro.
 resource "azurerm_role_assignment" "aks_acrpull" {
-  scope                            = azurerm_container_registry.acr.id
-  role_definition_name             = "AcrPull"
-  principal_id                     = azurerm_kubernetes_cluster.aks.kubelet_identity[0].object_id
+  scope                = azurerm_container_registry.acr.id
+  role_definition_name = "AcrPull"
+  principal_id = (var.usar_identidad_administrada
+    ? azurerm_kubernetes_cluster.aks.kubelet_identity[0].object_id
+  : var.aks_sp_object_id)
   skip_service_principal_aad_check = true
 }
