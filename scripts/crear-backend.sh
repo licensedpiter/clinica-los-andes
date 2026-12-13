@@ -9,7 +9,7 @@ SUB=$(az account show --query id -o tsv)
 SA="tfclinica$(echo "$SUB" | tr -d '-' | cut -c1-12)"
 TAGS=(centro_costo=clinica-los-andes entorno=compartido propietario=grupo-aas8501)
 
-az group create -n rg-tfstate -l "$REGION" --tags "${TAGS[@]}" -o none
+az group show -n rg-tfstate -o none 2>/dev/null || az group create -n rg-tfstate -l "$REGION" --tags "${TAGS[@]}" -o none
 if ! az storage account show -n "$SA" -g rg-tfstate -o none 2>/dev/null; then
   az storage account create -n "$SA" -g rg-tfstate -l "$REGION" \
     --sku Standard_LRS --kind StorageV2 --min-tls-version TLS1_2 \
