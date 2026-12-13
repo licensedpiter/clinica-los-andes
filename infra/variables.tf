@@ -64,3 +64,62 @@ variable "aks_sp_object_id" {
   type        = string
   default     = null
 }
+
+# ---------- Base de datos (bloque 2) ----------
+variable "version_postgres" {
+  type    = string
+  default = "16"
+}
+
+variable "sku_bd" {
+  description = "Tamaño del servidor. Burstable B1ms: el más barato (1 vCore, 2 GB); no admite alta disponibilidad"
+  type        = string
+  default     = "B_Standard_B1ms"
+}
+
+variable "almacenamiento_bd_mb" {
+  type    = number
+  default = 32768
+}
+
+variable "zona_bd" {
+  description = "Zona de disponibilidad del servidor PostgreSQL"
+  type        = string
+  default     = "1"
+}
+
+variable "retencion_respaldos_dias" {
+  type    = number
+  default = 7
+}
+
+variable "usuario_bd" {
+  description = "Usuario administrador de PostgreSQL (la API usa DB_USER=clinica)"
+  type        = string
+  default     = "clinica"
+}
+
+variable "cmk_habilitado" {
+  description = "Cifrar PostgreSQL con clave propia de Key Vault. Requiere identidad administrada (L1): false en la UDI. Solo se puede elegir al CREAR el servidor"
+  type        = bool
+  default     = false
+}
+
+# ---------- Key Vault y secretos en el clúster (bloque 2) ----------
+variable "ips_permitidas" {
+  description = "IP públicas que pueden administrar el Key Vault (el runner de GitHub o tu PC). Se pasa como TF_VAR_ips_permitidas='[\"1.2.3.4\"]'"
+  type        = list(string)
+  default     = []
+}
+
+variable "namespace_app" {
+  description = "Namespace de Kubernetes de la API de citas"
+  type        = string
+  default     = "clinica"
+}
+
+variable "version_chart_csi" {
+  description = "Versión del chart csi-secrets-store-provider-azure (null = la última)"
+  type        = string
+  default     = null
+}

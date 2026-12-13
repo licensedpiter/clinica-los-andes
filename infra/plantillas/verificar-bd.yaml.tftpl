@@ -1,0 +1,64 @@
+# Generado por Terraform (output manifiesto_verificacion). No editar a mano.
+# Prueba de punta a punta del bloque 2, con el mismo volumen que usará la API:
+#   1. el CSI driver monta la contraseña de Key Vault en /mnt/secretos/db-password;
+#   2. el nombre del servidor se resuelve a una IP privada (zona DNS privada);
+#   3. se entra a PostgreSQL con TLS usando esa contraseña.
+# La contraseña nunca se imprime.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: verificar-bd
+  namespace: ${namespace}
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 900
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70 # usuario postgres de la imagen alpine
+      containers:
+        - name: psql
+          image: postgres:16-alpine
+          env:
+            - name: PGHOST
+              value: "${bd_host}"
+            - name: PGDATABASE
+              value: "${bd_nombre}"
+            - name: PGUSER
+              value: "${bd_usuario}"
+            - name: PGSSLMODE
+              value: require
+            - name: PGCONNECT_TIMEOUT
+              value: "10"
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              echo "== Archivo montado desde Key Vault"
+              ls -l /mnt/secretos/
+              echo "bytes: $(wc -c < /mnt/secretos/db-password)"
+              echo "== Resolución DNS de $PGHOST"
+              nslookup "$PGHOST" | tail -n 3
+              echo "== Conexión a PostgreSQL"
+              PGPASSWORD="$(cat /mnt/secretos/db-password)" psql -v ON_ERROR_STOP=1 -c \
+                "SELECT current_user AS usuario, current_database() AS base, inet_server_addr() AS ip_servidor, ssl AS tls FROM pg_stat_ssl WHERE pid = pg_backend_pid();"
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          volumeMounts:
+            - name: secretos
+              mountPath: /mnt/secretos
+              readOnly: true
+      volumes:
+        - name: secretos
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: kv-clinica
+%{ if !identidad_administrada ~}
+            nodePublishSecretRef:
+              name: secrets-store-creds
+%{ endif ~}

@@ -65,6 +65,19 @@ jobs:
       - name: Backend de estado (se crea si no existe)
         run: ../scripts/crear-backend.sh "$(grep -E '^ubicacion' "$TFVARS" | cut -d'"' -f2)" >> "$GITHUB_ENV"
 
+      # El Key Vault tiene el firewall cerrado. Cada runner de GitHub sale con una IP distinta,
+      # así que se agrega su IP antes de que Terraform lea el secreto (si no, plan/destroy dan 403).
+      - name: Permitir la IP del runner en el Key Vault
+        run: |
+          IP=$(curl -fsS https://api.ipify.org)
+          echo "IP del runner: $IP"
+          echo "TF_VAR_ips_permitidas=[\"$IP\"]" >> "$GITHUB_ENV"
+          KV=$(az keyvault list -g "rg-clinica-${{ inputs.entorno }}" --query "[0].name" -o tsv 2>/dev/null || true)
+          if [ -n "$KV" ]; then
+            az keyvault network-rule add -n "$KV" --ip-address "$IP" -o none
+            sleep 30   # el firewall tarda unos segundos en aplicar la regla
+          fi
+
       - name: terraform init
         run: |
           terraform init -input=false \
@@ -91,6 +104,22 @@ jobs:
         run: |
           az aks get-credentials -g "$(terraform output -raw grupo_recursos)" -n "$(terraform output -raw aks_nombre)" --overwrite-existing
           kubectl get nodes -L topology.kubernetes.io/zone -o wide
+
+      - name: Secreto de Key Vault en el clúster y prueba de PostgreSQL
+        if: inputs.accion == 'apply'
+        run: |
+          NS=$(terraform output -raw namespace_app)
+          echo "== CSI driver"
+          kubectl -n kube-system get pods -l 'app in (secrets-store-csi-driver,csi-secrets-store-provider-azure)' -o wide
+          terraform output -raw manifiesto_secretos | kubectl apply -f -
+          kubectl -n "$NS" delete job verificar-bd --ignore-not-found
+          terraform output -raw manifiesto_verificacion | kubectl apply -f -
+          if ! kubectl -n "$NS" wait --for=condition=complete job/verificar-bd --timeout=300s; then
+            kubectl -n "$NS" describe pod -l job-name=verificar-bd | tail -n 30
+            kubectl -n "$NS" logs job/verificar-bd || true
+            exit 1
+          fi
+          kubectl -n "$NS" logs job/verificar-bd
 
       - name: terraform destroy
         if: inputs.accion == 'destroy'

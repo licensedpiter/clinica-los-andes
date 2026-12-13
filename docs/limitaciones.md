@@ -38,15 +38,32 @@ operación porque el directorio (tenant) de la universidad alcanzó su cupo de o
 |---|---|---|---|
 | 3 · Identidad del AKS | Identidad administrada | Service principal existente (`gh-clinica-los-andes`) con un secreto guardado solo en GitHub Secrets | Sí |
 | 3 · AKS descarga del ACR sin admin | `AcrPull` a la identidad kubelet | `AcrPull` al service principal | Sí |
-| 4 · Secreto de Key Vault en el pod | Add-on Key Vault + workload identity | Secrets Store CSI Driver instalado con Helm, autenticado con el service principal | Sí *(bloque 2)* |
-| 4 · PostgreSQL cifrado con clave propia (CMK) | Identidad asignada por el usuario con acceso a la clave | **No hay alternativa**: Azure exige una identidad administrada. Código escrito y desactivado con `cmk_habilitado = false` | No *(limitación)* |
+| 4 · Secreto de Key Vault en el pod | Add-on Key Vault de AKS (identidad administrada) | Secrets Store CSI Driver + proveedor de Azure instalados con Helm (`helm_release`), autenticados con el service principal (Secret `secrets-store-creds`, `nodePublishSecretRef`). La contraseña se monta en `/mnt/secretos/db-password` | Sí |
+| 4 · PostgreSQL cifrado con clave propia (CMK) | Identidad asignada por el usuario con acceso a la clave | **No hay alternativa**: Azure exige una identidad administrada. Código escrito y desactivado con `cmk_habilitado = false` (`infra/basedatos.tf`). El servidor queda cifrado con la clave administrada por Microsoft (cifrado en reposo activo, pero sin control propio de la clave) | No *(limitación)* |
 
 **Riesgo de la alternativa:** un service principal con secreto es menos seguro que una identidad
 administrada (el secreto puede filtrarse y caduca). Mitigaciones: el secreto vive solo en GitHub
 Secrets, caduca en 1 año y el service principal no se usa para nada fuera de este proyecto.
 
+Con el CSI driver el riesgo crece: el secreto del service principal también queda dentro del
+clúster (Secret `secrets-store-creds` en el namespace `clinica`) y en el estado de Terraform. Además
+es el mismo service principal que usa GitHub Actions para desplegar, así que tiene más permisos de
+los que necesita para leer un secreto. Lo correcto sería un service principal aparte con solo
+`Key Vault Secrets User`, pero crearlo también consume cupo del directorio (L1). Mitigaciones
+aplicadas: el Secret solo existe en el namespace de la API, el estado de Terraform está en una
+cuenta de almacenamiento privada y el Key Vault solo acepta conexiones desde la subred del clúster
+y desde la IP del runner de turno.
+
 **Cómo volver a la solución ideal:** en una suscripción de otro directorio, poner
 `usar_identidad_administrada = true` (y `cmk_habilitado = true`) en el `.tfvars` y ejecutar `apply`.
+Con `usar_identidad_administrada = true` Terraform activa el add-on de Key Vault de AKS, no instala el
+chart de Helm ni crea `secrets-store-creds`, y el `SecretProviderClass` pasa a usar la identidad del
+add-on (`infra/plantillas/secret-provider-class.yaml.tftpl`).
+
+Ojo con la CMK: Azure solo permite elegirla **al crear** el servidor PostgreSQL. Activarla sobre un
+servidor existente lo reemplaza (se pierden los datos), así que hay que hacerlo en un despliegue
+nuevo o después de un `destroy`. Además activa la protección contra purga del Key Vault, que ya no se
+puede desactivar.
 
 ---
 

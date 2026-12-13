@@ -81,6 +81,20 @@ resource "azurerm_network_security_group" "db" {
     destination_address_prefix = var.prefijo_subred_db
   }
 
+  # Tráfico interno del propio servicio PostgreSQL dentro de su subred (Azure lo pide
+  # para la subred delegada; sin esto fallan la réplica y algunas operaciones de mantenimiento).
+  security_rule {
+    name                       = "permitir-interno-db"
+    priority                   = 110
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "*"
+    source_port_range          = "*"
+    destination_port_range     = "*"
+    source_address_prefix      = var.prefijo_subred_db
+    destination_address_prefix = var.prefijo_subred_db
+  }
+
   # Bloquea cualquier otro tráfico interno hacia la base de datos
   # (anula el AllowVnetInBound por defecto, que dejaría pasar todo desde la VNet).
   security_rule {
