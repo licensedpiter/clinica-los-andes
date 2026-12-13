@@ -200,7 +200,7 @@ resource "azurerm_application_insights_workbook" "tablero" {
       {
         type = 9, name = "parametros"
         content = {
-          version                  = "KqlParameterItem/1.0"
+          version = "KqlParameterItem/1.0"
           parameters = [{
             name  = "Rango", type = 4, isRequired = true
             value = { durationMs = 3600000 }
