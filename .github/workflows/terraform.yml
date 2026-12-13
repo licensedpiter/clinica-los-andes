@@ -52,10 +52,16 @@ jobs:
           terraform_version: 1.9.8
           terraform_wrapper: false
 
-      - name: Regiones permitidas por la suscripción
+      - name: Regiones permitidas y zonas disponibles para el tamaño de nodo
         run: |
-          az policy assignment list \
-            --query "[?contains(displayName, 'region') || contains(displayName, 'location')].parameters" -o json || true
+          TAM=$(grep -E '^tamano_nodo' "$TFVARS" | cut -d'"' -f2)
+          REGIONES=$(az policy assignment list --query "[?contains(displayName,'region') || contains(displayName,'location')].parameters.listOfAllowedLocations.value[]" -o tsv)
+          for r in $REGIONES; do
+            for t in $TAM Standard_B2s_v2 Standard_B2as_v2 Standard_D2s_v5 Standard_D2as_v5; do
+              az vm list-skus -l "$r" --size "$t" --all -o tsv \
+                --query "[?name=='$t'].[locationInfo[0].location, name, join(',', locationInfo[0].zones), join(',', restrictions[].reasonCode)]" || true
+            done
+          done
 
       - name: Backend de estado (se crea si no existe)
         run: ../scripts/crear-backend.sh "$(grep -E '^ubicacion' "$TFVARS" | cut -d'"' -f2)" >> "$GITHUB_ENV"
