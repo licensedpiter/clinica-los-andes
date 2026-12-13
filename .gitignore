@@ -1,0 +1,18 @@
+# Estado y caché de Terraform: nunca al repositorio
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+.terraform.lock.hcl.bak
+
+# Secretos
+*.pem
+*.key
+.env
+secrets*.tfvars
+*.auto.tfvars
+
+# Varios
+__pycache__/
+.DS_Store

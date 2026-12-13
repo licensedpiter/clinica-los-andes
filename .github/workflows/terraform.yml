@@ -1,0 +1,88 @@
+name: terraform
+
+# Se lanza a mano desde la pestaña Actions: elegir acción y entorno.
+on:
+  workflow_dispatch:
+    inputs:
+      accion:
+        description: "Qué hacer"
+        type: choice
+        options: [plan, apply, destroy]
+        default: plan
+      entorno:
+        description: "Entorno"
+        type: choice
+        options: [produccion, pruebas]
+        default: produccion
+
+permissions:
+  id-token: write # OIDC: GitHub obtiene un token sin contraseñas guardadas
+  contents: read
+
+concurrency: terraform-${{ inputs.entorno }}
+
+env:
+  ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+  ARM_USE_OIDC: "true"
+  TFVARS: env/${{ inputs.entorno }}.tfvars
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+
+      - name: Regiones permitidas por la suscripción
+        run: |
+          az policy assignment list \
+            --query "[?contains(displayName, 'region') || contains(displayName, 'location')].parameters" -o json || true
+
+      - name: Backend de estado (se crea si no existe)
+        run: ../scripts/crear-backend.sh "$(grep -E '^ubicacion' "$TFVARS" | cut -d'"' -f2)" >> "$GITHUB_ENV"
+
+      - name: terraform init
+        run: |
+          terraform init -input=false \
+            -backend-config="resource_group_name=rg-tfstate" \
+            -backend-config="storage_account_name=$SA" \
+            -backend-config="container_name=tfstate" \
+            -backend-config="key=clinica-${{ inputs.entorno }}.tfstate"
+
+      - name: terraform fmt y validate
+        run: |
+          terraform fmt -recursive -check || echo "::warning::Hay archivos sin formato (terraform fmt)"
+          terraform validate
+
+      - name: terraform plan
+        if: inputs.accion == 'plan'
+        run: terraform plan -input=false -var-file="$TFVARS"
+
+      - name: terraform apply
+        if: inputs.accion == 'apply'
+        run: terraform apply -input=false -auto-approve -var-file="$TFVARS"
+
+      - name: Verificar nodos y zonas
+        if: inputs.accion == 'apply'
+        run: |
+          az aks get-credentials -g "$(terraform output -raw grupo_recursos)" -n "$(terraform output -raw aks_nombre)" --overwrite-existing
+          kubectl get nodes -L topology.kubernetes.io/zone -o wide
+
+      - name: terraform destroy
+        if: inputs.accion == 'destroy'
+        run: terraform destroy -input=false -auto-approve -var-file="$TFVARS"
