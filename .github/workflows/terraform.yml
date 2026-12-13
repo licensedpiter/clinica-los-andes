@@ -94,4 +94,7 @@ jobs:
 
       - name: terraform destroy
         if: inputs.accion == 'destroy'
-        run: terraform destroy -input=false -auto-approve -var-file="$TFVARS"
+        # Reintento: a veces Azure tarda en liberar las subredes y los NSG quedan "en uso".
+        run: |
+          terraform destroy -input=false -auto-approve -var-file="$TFVARS" || \
+          (sleep 60 && terraform destroy -input=false -auto-approve -var-file="$TFVARS")
