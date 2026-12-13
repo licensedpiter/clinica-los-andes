@@ -23,8 +23,8 @@ resource "kubernetes_config_map_v1" "agente_monitoreo" {
     namespace = "kube-system"
   }
   data = {
-    "schema-version" = "v1"
-    "config-version" = "ver1"
+    "schema-version"               = "v1"
+    "config-version"               = "ver1"
     "log-data-collection-settings" = <<-EOT
       [log_collection_settings]
         [log_collection_settings.stdout]
@@ -200,9 +200,9 @@ resource "azurerm_application_insights_workbook" "tablero" {
       {
         type = 9, name = "parametros"
         content = {
-          version = "KqlParameterItem/1.0"
+          version                  = "KqlParameterItem/1.0"
           parameters = [{
-            name = "Rango", type = 4, isRequired = true
+            name  = "Rango", type = 4, isRequired = true
             value = { durationMs = 3600000 }
             typeSettings = { selectableValues = [
               { durationMs = 900000 }, { durationMs = 3600000 }, { durationMs = 14400000 },
@@ -214,64 +214,64 @@ resource "azurerm_application_insights_workbook" "tablero" {
       {
         type = 3, name = "slo", customWidth = "50"
         content = {
-          version = "KqlItem/1.0", size = 4, title = "Disponibilidad vs. SLO", visualization = "tiles"
-          queryType = 0, resourceType = "microsoft.operationalinsights/workspaces"
+          version                  = "KqlItem/1.0", size = 4, title = "Disponibilidad vs. SLO", visualization = "tiles"
+          queryType                = 0, resourceType = "microsoft.operationalinsights/workspaces"
           timeContextFromParameter = "Rango"
-          query = "${local.kql_peticiones}\n| summarize peticiones = count(), errores = countif(error), p95_ms = round(percentile(ms, 95), 0)\n| extend disponibilidad_pct = round(100.0 * (peticiones - errores) / peticiones, 3), slo_pct = ${var.slo_disponibilidad_pct}\n| extend cumple_slo = iff(disponibilidad_pct >= slo_pct, 'SI', 'NO')"
+          query                    = "${local.kql_peticiones}\n| summarize peticiones = count(), errores = countif(error), p95_ms = round(percentile(ms, 95), 0)\n| extend disponibilidad_pct = round(100.0 * (peticiones - errores) / peticiones, 3), slo_pct = ${var.slo_disponibilidad_pct}\n| extend cumple_slo = iff(disponibilidad_pct >= slo_pct, 'SI', 'NO')"
         }
       },
       {
         type = 3, name = "nodos", customWidth = "50"
         content = {
-          version = "KqlItem/1.0", size = 4, title = "Nodos y réplicas de la API", visualization = "table"
-          queryType = 0, resourceType = "microsoft.operationalinsights/workspaces"
+          version                  = "KqlItem/1.0", size = 4, title = "Nodos y réplicas de la API", visualization = "table"
+          queryType                = 0, resourceType = "microsoft.operationalinsights/workspaces"
           timeContextFromParameter = "Rango"
-          query = "KubeNodeInventory\n| summarize arg_max(TimeGenerated, Status, Labels) by Computer\n| extend zona = tostring(parse_json(Labels)[0]['topology.kubernetes.io/zone'])\n| join kind=leftouter (KubePodInventory | where Namespace == '${var.namespace_app}' and Name startswith 'api-citas' | summarize arg_max(TimeGenerated, PodStatus) by Name, Computer | where PodStatus == 'Running' | summarize replicas_api = count() by Computer) on Computer\n| project nodo = Computer, zona, estado = Status, replicas_api = coalesce(replicas_api, 0)"
+          query                    = "KubeNodeInventory\n| summarize arg_max(TimeGenerated, Status, Labels) by Computer\n| extend zona = tostring(parse_json(Labels)[0]['topology.kubernetes.io/zone'])\n| join kind=leftouter (KubePodInventory | where Namespace == '${var.namespace_app}' and Name startswith 'api-citas' | summarize arg_max(TimeGenerated, PodStatus) by Name, Computer | where PodStatus == 'Running' | summarize replicas_api = count() by Computer) on Computer\n| project nodo = Computer, zona, estado = Status, replicas_api = coalesce(replicas_api, 0)"
         }
       },
       {
         type = 3, name = "trafico", customWidth = "50"
         content = {
-          version = "KqlItem/1.0", size = 0, title = "Tráfico por minuto (exitosas y errores)", visualization = "timechart"
-          queryType = 0, resourceType = "microsoft.operationalinsights/workspaces"
+          version                  = "KqlItem/1.0", size = 0, title = "Tráfico por minuto (exitosas y errores)", visualization = "timechart"
+          queryType                = 0, resourceType = "microsoft.operationalinsights/workspaces"
           timeContextFromParameter = "Rango"
-          query = "${local.kql_peticiones}\n| summarize exitosas = countif(not(error)), errores = countif(error) by bin(TimeGenerated, 1m)"
+          query                    = "${local.kql_peticiones}\n| summarize exitosas = countif(not(error)), errores = countif(error) by bin(TimeGenerated, 1m)"
         }
       },
       {
         type = 3, name = "latencia", customWidth = "50"
         content = {
-          version = "KqlItem/1.0", size = 0, title = "Latencia p95 (ms)", visualization = "timechart"
-          queryType = 0, resourceType = "microsoft.operationalinsights/workspaces"
+          version                  = "KqlItem/1.0", size = 0, title = "Latencia p95 (ms)", visualization = "timechart"
+          queryType                = 0, resourceType = "microsoft.operationalinsights/workspaces"
           timeContextFromParameter = "Rango"
-          query = "${local.kql_peticiones}\n| where not(error)\n| summarize p95_ms = percentile(ms, 95), umbral_ms = ${var.umbral_p95_ms} by bin(TimeGenerated, 1m)"
+          query                    = "${local.kql_peticiones}\n| where not(error)\n| summarize p95_ms = percentile(ms, 95), umbral_ms = ${var.umbral_p95_ms} by bin(TimeGenerated, 1m)"
         }
       },
       {
         type = 3, name = "errores", customWidth = "50"
         content = {
-          version = "KqlItem/1.0", size = 0, title = "Tasa de errores (%)", visualization = "timechart"
-          queryType = 0, resourceType = "microsoft.operationalinsights/workspaces"
+          version                  = "KqlItem/1.0", size = 0, title = "Tasa de errores (%)", visualization = "timechart"
+          queryType                = 0, resourceType = "microsoft.operationalinsights/workspaces"
           timeContextFromParameter = "Rango"
-          query = "${local.kql_peticiones}\n| summarize tasa_error = 100.0 * countif(error) / count() by bin(TimeGenerated, 1m)"
+          query                    = "${local.kql_peticiones}\n| summarize tasa_error = 100.0 * countif(error) / count() by bin(TimeGenerated, 1m)"
         }
       },
       {
         type = 3, name = "reinicios", customWidth = "50"
         content = {
-          version = "KqlItem/1.0", size = 0, title = "Réplicas y reinicios de la API", visualization = "timechart"
-          queryType = 0, resourceType = "microsoft.operationalinsights/workspaces"
+          version                  = "KqlItem/1.0", size = 0, title = "Réplicas y reinicios de la API", visualization = "timechart"
+          queryType                = 0, resourceType = "microsoft.operationalinsights/workspaces"
           timeContextFromParameter = "Rango"
-          query = "KubePodInventory\n| where Namespace == '${var.namespace_app}' and Name startswith 'api-citas'\n| summarize replicas_running = dcountif(Name, PodStatus == 'Running'), reinicios = max(ContainerRestartCount) by bin(TimeGenerated, 1m)"
+          query                    = "KubePodInventory\n| where Namespace == '${var.namespace_app}' and Name startswith 'api-citas'\n| summarize replicas_running = dcountif(Name, PodStatus == 'Running'), reinicios = max(ContainerRestartCount) by bin(TimeGenerated, 1m)"
         }
       },
       {
         type = 3, name = "datos", customWidth = "100"
         content = {
-          version = "KqlItem/1.0", size = 4, title = "Protección de datos: citas con nombre o CI sin enmascarar (debe ser 0)", visualization = "table"
-          queryType = 0, resourceType = "microsoft.operationalinsights/workspaces"
+          version                  = "KqlItem/1.0", size = 4, title = "Protección de datos: citas con nombre o CI sin enmascarar (debe ser 0)", visualization = "table"
+          queryType                = 0, resourceType = "microsoft.operationalinsights/workspaces"
           timeContextFromParameter = "Rango"
-          query = local.kql_datos_personales
+          query                    = local.kql_datos_personales
         }
       }
     ]
