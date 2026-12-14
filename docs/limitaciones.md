@@ -100,22 +100,59 @@ paciente. En producción real se elegiría `brazilsouth` con una suscripción de
 
 ---
 
-## L3. Falta de capacidad para PostgreSQL en la zona 1 de southafricanorth
+## L3. Azure sin capacidad para PostgreSQL en southafricanorth
 
-**Qué pasó:** el 13/12/2026, con el servidor fijado en la zona 1, la creación de PostgreSQL Flexible
-(`B_Standard_B1ms`) falló dos veces seguidas (runs `49170072152` y `49171156518`), aunque una hora
-antes el mismo código había funcionado (run `49158753619`):
+**Qué pasó:** el 13/12/2026 a las 16:20 el servidor PostgreSQL Flexible se creó y funcionó (bloque 2,
+run `49158753619`: la API de prueba se conectó por IP privada y con TLS). Desde las 18:10, con **el mismo
+código**, Azure rechazó la creación del servidor en todos los intentos:
 
 ```
-RegionalAllocationFailed: We do not have sufficient capacity for the requested compute size in this region.
+Status: "RegionalAllocationFailed"
+Message: "We do not have sufficient capacity for the requested compute size in this region."
 ```
 
-Después se probó sin zona fija (run `49171614243`) y con un tamaño mayor, `B_Standard_B2s`
-(run `49172047596`): el mismo error. La falta de capacidad era de toda la región para PostgreSQL
-Burstable, no de una zona. Se destruyó lo creado (run `49172450454`) para no gastar crédito y se
-reintentó más tarde: a las 19:35 (run `49178915290`) seguía sin capacidad, mientras que todo lo
-demás, incluido el monitoreo del bloque 4, se creó bien. Se destruyó de nuevo (run `49179939956`).
+**Evidencia: intentos (hora de Bolivia, 13/12/2026)**
 
-**Decisión:** no fijar la zona del servidor (`zona_bd = null`); Azure lo ubica en una zona con
-capacidad. La API sigue repartida en dos zonas; la base de datos está en una sola zona en cualquier
-caso (sin alta disponibilidad, que Burstable no ofrece), así que no se pierde resiliencia.
+| Hora | Run | Cambio probado | Resultado |
+|---|---|---|---|
+| 16:20 | `49158753619` | B1ms, zona 1 (bloque 2) | ✅ Creado y verificado (conexión privada con TLS) |
+| 18:10 | `49170072152` | Mismo código + bloque 3 | ❌ `RegionalAllocationFailed` |
+| 18:17 | `49171156518` | Reintento sin cambios | ❌ `RegionalAllocationFailed` |
+| 18:21 | `49171614243` | Sin zona fija (Azure elige) | ❌ `RegionalAllocationFailed` |
+| 18:25 | `49172047596` | Tamaño mayor `B_Standard_B2s` | ❌ `RegionalAllocationFailed` |
+| 19:35 | `49178915290` | Bloques 3 y 4 completos | ❌ `RegionalAllocationFailed` (el resto, 35 recursos, sí se creó) |
+
+Después de cada intento fallido se ejecutó `destroy` para no consumir crédito (último: run `49179939956`).
+
+**Evidencia: no es una restricción de la suscripción ni un error del código.** El workflow consulta qué
+tamaños de PostgreSQL ofrece Azure a esta suscripción en la región (`az postgres flexible-server list-skus`,
+run `49182624763`, 20:10):
+
+```
+Región: southafricanorth
+Standard_B1ms  zonas=1,2,3
+Standard_B2s   zonas=1,2,3
+Standard_B2ms  zonas=1,2,3
+...
+```
+
+Los tamaños usados **están ofrecidos y habilitados** en las tres zonas; aun así la creación falla. A diferencia
+de L2 (`NotAvailableForSubscription`, restricción de la oferta), aquí el error es `RegionalAllocationFailed`:
+falta de capacidad física de Azure en el centro de datos, algo que el cliente no puede resolver.
+
+**Por qué no se cambió de región:** el servidor debe estar en la misma región que la VNet y el clúster, y
+`southafricanorth` es la única región permitida con zonas para los nodos (L2). Cambiar de región para tener
+PostgreSQL implicaría perder los dos nodos en zonas distintas (requisito 3).
+
+**Requisitos afectados:**
+
+| Requisito | Estado |
+|---|---|
+| 4 · PostgreSQL privado + secreto desde Key Vault | ✅ Demostrado en el run `49158753619` (antes de la falta de capacidad) |
+| 5-8 · API en AKS, resiliencia, HPA | ⏳ Código listo y validado (`plan`, imagen construida, Trivy 0 CRITICAL); la prueba en vivo depende de que Azure tenga capacidad |
+| 10-11 · Monitoreo, alertas, datos personales | ✅ Infraestructura creada en el run `49178915290`; ⏳ sin datos de la API hasta que exista la base |
+
+**Cambio que se mantiene:** el servidor no fija zona (`zona_bd = null`) para que Azure lo ubique donde
+haya capacidad.
+
+**Cómo continuar:** reintentar el `apply` más tarde; la falta de capacidad de Azure es temporal.
