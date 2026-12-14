@@ -209,3 +209,9 @@ variable "politica_etiquetas" {
   type        = bool
   default     = true
 }
+
+variable "nombre_servidor_bd" {
+  description = "Nombre del servidor PostgreSQL. null = el generado. Se usa para adoptar un servidor restaurado (docs/recuperacion.md)"
+  type        = string
+  default     = null
+}

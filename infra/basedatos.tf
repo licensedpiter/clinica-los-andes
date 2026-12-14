@@ -32,7 +32,8 @@ resource "random_password" "bd" {
 }
 
 resource "azurerm_postgresql_flexible_server" "bd" {
-  name                = "psql-${local.prefijo}-${random_string.sufijo.result}"
+  # nombre_servidor_bd: para adoptar un servidor restaurado (docs/recuperacion.md, camino A).
+  name                = coalesce(var.nombre_servidor_bd, "psql-${local.prefijo}-${random_string.sufijo.result}")
   resource_group_name = azurerm_resource_group.rg.name
   location            = azurerm_resource_group.rg.location
   version             = var.version_postgres
