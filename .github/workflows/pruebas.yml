@@ -1,0 +1,145 @@
+name: pruebas
+
+# Pruebas sobre la plataforma YA desplegada (después de terraform apply).
+# Cada prueba corre scripts/trafico.sh de fondo y muestra la disponibilidad observada (SLO 99,5 %).
+on:
+  workflow_dispatch:
+    inputs:
+      prueba:
+        description: "Qué probar"
+        type: choice
+        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico]
+        default: resiliencia
+      minutos:
+        description: "Duración del tráfico (solo para 'trafico' y 'alerta-errores')"
+        default: "20"
+      entorno:
+        type: choice
+        options: [produccion, pruebas]
+        default: produccion
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency: pruebas-${{ inputs.entorno }}
+
+env:
+  RG: rg-clinica-${{ inputs.entorno }}
+  AKS: aks-clinica-${{ inputs.entorno }}
+  NS: clinica
+
+jobs:
+  prueba:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Conectar al clúster
+        run: |
+          az aks get-credentials -g "$RG" -n "$AKS" --overwrite-existing
+          IP=$(kubectl -n "$NS" get service api-citas -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+          echo "IP=$IP" >> "$GITHUB_ENV"
+          echo "API: http://$IP"
+          kubectl get nodes -L topology.kubernetes.io/zone
+          kubectl -n "$NS" get pods -l app=api-citas -o wide
+
+      # ---------- Requisito 7: pod borrado, nodo vaciado y versión nueva, sin cortar el servicio ----------
+      - name: Resiliencia (pod, nodo y versión nueva con tráfico)
+        if: inputs.prueba == 'resiliencia'
+        run: |
+          marca() { echo; echo "===== $(date +%H:%M:%S) $*"; kubectl -n "$NS" get pods -l app=api-citas -o wide --no-headers | awk '{print $1, $3, $7}'; }
+          ./scripts/trafico.sh "$IP" 5 > trafico.log 2>&1 & T=$!
+          sleep 60; marca "Línea base (60 s de tráfico)"
+
+          POD=$(kubectl -n "$NS" get pods -l app=api-citas -o jsonpath='{.items[0].metadata.name}')
+          marca "1) Se borra el pod $POD"
+          kubectl -n "$NS" delete pod "$POD" --wait=false
+          sleep 90; marca "Después de borrar el pod"
+
+          NODO=$(kubectl -n "$NS" get pods -l app=api-citas -o jsonpath='{.items[0].spec.nodeName}')
+          marca "2) Se vacía el nodo $NODO (mantenimiento)"
+          kubectl drain "$NODO" --ignore-daemonsets --delete-emptydir-data --timeout=300s
+          sleep 90; marca "Con el nodo vaciado"
+          kubectl uncordon "$NODO"
+
+          marca "3) Se publica una versión nueva (rolling update)"
+          kubectl -n "$NS" set env deployment/api-citas APP_VERSION="v2-$(date +%H%M)"
+          kubectl -n "$NS" rollout status deployment/api-citas --timeout=300s
+          sleep 60; marca "Versión nueva desplegada"
+          curl -s "http://$IP/"; echo
+
+          echo; echo "===== Respuestas fallidas durante la prueba (si las hubo)"
+          grep -E '^[0-9]{2}:' trafico.log | grep -vE ' (200|201)$' | head -30 || true
+          kill $T; sleep 1
+          awk '/^[0-9][0-9]:/ {t++; if ($NF==200 || $NF==201) ok++} END {printf "Total: %d · exitosas: %d · fallidas: %d\nDisponibilidad observada: %.2f %% (SLO 99,5 %%)\n", t, ok, t-ok, (t ? 100*ok/t : 0)}' trafico.log
+
+      # ---------- Requisito 8: autoescalado con carga ----------
+      - name: Autoescalado (HPA)
+        if: inputs.prueba == 'autoescalado'
+        run: |
+          kubectl -n "$NS" get hpa api-citas
+          echo "== Carga: 60 clientes en paralelo durante 6 minutos"
+          fin=$((SECONDS + 360))
+          for i in $(seq 1 60); do
+            ( while [ $SECONDS -lt $fin ]; do curl -s -o /dev/null -m 5 "http://$IP/citas?fecha=$(date +%F)"; done ) &
+          done
+          for i in $(seq 1 16); do
+            sleep 30
+            echo "--- $(date +%H:%M:%S)"
+            kubectl -n "$NS" get hpa api-citas --no-headers
+            kubectl top pods -n "$NS" -l app=api-citas --no-headers 2>/dev/null || true
+          done
+          wait
+          echo "== Después de la carga (el HPA reduce réplicas pasados ~5 min)"
+          kubectl -n "$NS" get hpa api-citas
+          kubectl -n "$NS" describe hpa api-citas | tail -n 15
+          kubectl -n "$NS" get pods -l app=api-citas -o wide
+
+      # ---------- Requisito 10: provocar una alerta (errores) ----------
+      - name: Alerta por errores (ERROR_RATE = 0.3)
+        if: inputs.prueba == 'alerta-errores'
+        run: |
+          ./scripts/trafico.sh "$IP" 3 > trafico.log 2>&1 & T=$!
+          sleep 120
+          echo "== $(date +%H:%M:%S) Se activa ERROR_RATE=0.3 (30 % de errores)"
+          kubectl -n "$NS" set env deployment/api-citas ERROR_RATE=0.3
+          kubectl -n "$NS" rollout status deployment/api-citas --timeout=300s
+          sleep $(( ${{ inputs.minutos }} * 60 ))
+          echo "== $(date +%H:%M:%S) Alertas disparadas en el grupo"
+          az rest --method get --url "https://management.azure.com/subscriptions/$(az account show --query id -o tsv)/providers/Microsoft.AlertsManagement/alerts?api-version=2019-05-05-preview&targetResourceGroup=$RG&timeRange=1h" \
+            --query "value[].{alerta:properties.essentials.alertRule, estado:properties.essentials.monitorCondition, inicio:properties.essentials.startDateTime}" -o table || true
+          echo "== $(date +%H:%M:%S) Se restablece ERROR_RATE=0"
+          kubectl -n "$NS" set env deployment/api-citas ERROR_RATE=0
+          kubectl -n "$NS" rollout status deployment/api-citas --timeout=300s
+          kill $T; sleep 1
+          awk '/^[0-9][0-9]:/ {t++; if ($NF==200 || $NF==201) ok++} END {printf "Total: %d · exitosas: %d · fallidas: %d\nDisponibilidad observada: %.2f %% (SLO 99,5 %%)\n", t, ok, t-ok, (t ? 100*ok/t : 0)}' trafico.log
+
+      # ---------- Requisitos 10 y 11: consultas al workspace ----------
+      - name: Consultas de monitoreo y datos personales
+        if: inputs.prueba == 'consultas-monitoreo'
+        run: |
+          az config set extension.use_dynamic_install=yes_without_prompt -o none
+          WS=$(az monitor log-analytics workspace show -g "$RG" -n "log-clinica-${{ inputs.entorno }}" --query customerId -o tsv)
+          q() { echo; echo "== $1"; az monitor log-analytics query -w "$WS" --analytics-query "$2" -t PT6H -o table; }
+          BASE='ContainerLogV2 | where PodNamespace == "clinica" and ContainerName == "api" | extend d = todynamic(LogMessage) | extend evento = tostring(d.evento), ms = todouble(d.ms) | where evento in ("consulta_citas","cita_creada","error_consulta_citas","error_crear_cita") | extend error = evento startswith "error_"'
+          q "Disponibilidad y latencia (últimas 6 h)" "$BASE | summarize peticiones=count(), errores=countif(error), p95_ms=percentile(ms,95) | extend disponibilidad_pct = round(100.0*(peticiones-errores)/peticiones, 3)"
+          q "Peticiones por pod" "$BASE | summarize peticiones=count() by PodName"
+          q "Requisito 11: citas con nombre o CI sin enmascarar (debe ser 0)" 'ContainerLogV2 | where PodNamespace == "clinica" and ContainerName == "api" | extend d = todynamic(LogMessage) | where tostring(d.evento) == "cita_creada" | extend paciente = tostring(d.paciente), ci = tostring(d.ci) | summarize citas=count(), sin_enmascarar=countif(paciente !contains "*" or ci !contains "*"), ejemplo_paciente=take_any(paciente), ejemplo_ci=take_any(ci)'
+          q "Nodos" 'KubeNodeInventory | summarize arg_max(TimeGenerated, Status) by Computer'
+
+      # ---------- Tráfico de fondo (para llenar el tablero antes de la defensa) ----------
+      - name: Tráfico de fondo
+        if: inputs.prueba == 'trafico'
+        run: |
+          ./scripts/trafico.sh "$IP" 3 > trafico.log 2>&1 & T=$!
+          sleep $(( ${{ inputs.minutos }} * 60 ))
+          kill $T; sleep 1
+          awk '/^[0-9][0-9]:/ {t++; if ($NF==200 || $NF==201) ok++} END {printf "Total: %d · exitosas: %d · fallidas: %d\nDisponibilidad observada: %.2f %% (SLO 99,5 %%)\n", t, ok, t-ok, (t ? 100*ok/t : 0)}' trafico.log
