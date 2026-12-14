@@ -123,6 +123,7 @@ Message: "We do not have sufficient capacity for the requested compute size in t
 | 19:35 | `49178915290` | Bloques 3 y 4 completos | ❌ `RegionalAllocationFailed` (el resto, 35 recursos, sí se creó) |
 | 21:00 | `49188235554` | Bloques 1 a 5 completos | ❌ `RegionalAllocationFailed` |
 | 21:13 | `49189371737` | Reintento con el resto ya creado | ❌ `RegionalAllocationFailed` |
+| 21:28 | `49191877305` | Reintento sin cambios | ❌ `RegionalAllocationFailed` |
 
 Después de cada intento fallido se ejecutó `destroy` para no consumir crédito (último: run `49189886008`).
 
