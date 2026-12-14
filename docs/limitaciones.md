@@ -121,8 +121,10 @@ Message: "We do not have sufficient capacity for the requested compute size in t
 | 18:21 | `49171614243` | Sin zona fija (Azure elige) | ❌ `RegionalAllocationFailed` |
 | 18:25 | `49172047596` | Tamaño mayor `B_Standard_B2s` | ❌ `RegionalAllocationFailed` |
 | 19:35 | `49178915290` | Bloques 3 y 4 completos | ❌ `RegionalAllocationFailed` (el resto, 35 recursos, sí se creó) |
+| 21:00 | `49188235554` | Bloques 1 a 5 completos | ❌ `RegionalAllocationFailed` |
+| 21:13 | `49189371737` | Reintento con el resto ya creado | ❌ `RegionalAllocationFailed` |
 
-Después de cada intento fallido se ejecutó `destroy` para no consumir crédito (último: run `49179939956`).
+Después de cada intento fallido se ejecutó `destroy` para no consumir crédito (último: run `49189886008`).
 
 **Evidencia: no es una restricción de la suscripción ni un error del código.** El workflow consulta qué
 tamaños de PostgreSQL ofrece Azure a esta suscripción en la región (`az postgres flexible-server list-skus`,
