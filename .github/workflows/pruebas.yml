@@ -129,18 +129,19 @@ jobs:
           az config set extension.use_dynamic_install=yes_without_prompt -o none
           WS=$(az monitor log-analytics workspace show -g "$RG" -n "log-clinica-${{ inputs.entorno }}" --query customerId -o tsv)
           q() { echo; echo "== $1"; az monitor log-analytics query -w "$WS" --analytics-query "$2" -t PT6H -o table; }
-          BASE='ContainerLogV2 | where PodNamespace == "clinica" and ContainerName == "api" | extend d = todynamic(LogMessage) | extend evento = tostring(d.evento), ms = todouble(d.ms) | where evento in ("consulta_citas","cita_creada","error_consulta_citas","error_crear_cita") | extend error = evento startswith "error_"'
+          BASE='ApiCitas_CL | where PodNamespace == "clinica" and ContainerName == "api" | extend d = todynamic(LogMessage) | extend evento = tostring(d.evento), ms = todouble(d.ms) | where evento in ("consulta_citas","cita_creada","error_consulta_citas","error_crear_cita") | extend error = evento startswith "error_"'
           q "Disponibilidad y latencia (últimas 6 h)" "$BASE | summarize peticiones=count(), errores=countif(error), p95_ms=percentile(ms,95) | extend disponibilidad_pct = round(100.0*(peticiones-errores)/peticiones, 3)"
           q "Peticiones por pod" "$BASE | summarize peticiones=count() by PodName"
-          q "Requisito 11: citas con nombre o CI sin enmascarar (debe ser 0)" 'ContainerLogV2 | where PodNamespace == "clinica" and ContainerName == "api" | extend d = todynamic(LogMessage) | where tostring(d.evento) == "cita_creada" | extend paciente = tostring(d.paciente), ci = tostring(d.ci) | summarize citas=count(), sin_enmascarar=countif(paciente !contains "*" or ci !contains "*"), ejemplo_paciente=take_any(paciente), ejemplo_ci=take_any(ci)'
-          q "Nodos" 'KubeNodeInventory | summarize arg_max(TimeGenerated, Status) by Computer'
+          q "Requisito 11: citas con nombre o CI sin enmascarar (debe ser 0)" 'ApiCitas_CL | where PodNamespace == "clinica" and ContainerName == "api" | extend d = todynamic(LogMessage) | where tostring(d.evento) == "cita_creada" | extend paciente = tostring(d.paciente), ci = tostring(d.ci) | summarize citas=count(), sin_enmascarar=countif(paciente !contains "*" or ci !contains "*"), ejemplo_paciente=take_any(paciente), ejemplo_ci=take_any(ci)'
+          q "Peticiones por nodo" "$BASE | summarize peticiones=count() by NodeName"
           q "Tasa de errores por 5 minutos (lo que evalúa la alerta)" "$BASE | summarize peticiones=count(), errores=countif(error) by bin(TimeGenerated, 5m) | extend tasa_error = round(100.0*errores/peticiones, 1) | order by TimeGenerated desc | take 12"
-          q "Ingesta por tabla" 'union withsource=tabla ContainerLogV2, KubePodInventory, KubeNodeInventory | summarize filas=count(), ultima=max(TimeGenerated) by tabla'
+          q "Ingesta por tabla" 'ApiCitas_CL | summarize filas=count(), primera=min(TimeGenerated), ultima=max(TimeGenerated)'
           echo; echo "== Alertas disparadas (últimas 24 h)"
           az rest --method get --url "https://management.azure.com/subscriptions/$(az account show --query id -o tsv)/providers/Microsoft.AlertsManagement/alerts?api-version=2019-05-05-preview&timeRange=1d" \
             --query "value[].{alerta:properties.essentials.alertRule, estado:properties.essentials.monitorCondition, severidad:properties.essentials.severity, inicio:properties.essentials.startDateTime}" -o table
           echo; echo "== Reglas de alerta"
           az monitor scheduled-query list -g "$RG" --query "[].{nombre:displayName, habilitada:enabled, frecuencia:evaluationFrequency}" -o table
+          az monitor metrics alert list -g "$RG" --query "[].{nombre:name, habilitada:enabled, descripcion:description}" -o table
           echo; echo "== Correos del grupo de acciones"
           az monitor action-group list -g "$RG" --query "[].emailReceivers[].emailAddress" -o tsv
 
@@ -257,6 +258,8 @@ jobs:
         run: |
           az aks show -g "$RG" -n "$AKS" --query "{omsagent:addonProfiles.omsagent, identidad:identity, sp:servicePrincipalProfile.clientId}" -o json
           kubectl -n kube-system get pods -o wide | grep -E "ama-logs|NAME" || true
+          kubectl -n monitoreo get pods -o wide || true
+          kubectl -n monitoreo logs -l app.kubernetes.io/name=fluent-bit --tail=40 2>&1 | grep -iE "error|warn|azure_logs|http_status|token|403|401" | tail -20 || true
           kubectl -n kube-system get configmap container-azm-ms-agentconfig -o yaml | head -40 || true
           for p in $(kubectl -n kube-system get pods -o name | grep ama-logs | head -2); do
             echo "===== $p"; kubectl -n kube-system logs "$p" --all-containers --tail=60 2>&1 | grep -iE "error|fail|auth|denied|403|401|workspace|token|msi|imds|onboard" | tail -25

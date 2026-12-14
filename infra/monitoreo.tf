@@ -44,7 +44,7 @@ resource "kubernetes_config_map_v1" "agente_monitoreo" {
 locals {
   # Peticiones atendidas por la API, a partir de su log estructurado.
   kql_peticiones = <<-KQL
-    ContainerLogV2
+    ${local.tabla_logs}
     | where PodNamespace == "${var.namespace_app}" and ContainerName == "api"
     | extend d = todynamic(LogMessage)
     | extend evento = tostring(d.evento), ms = todouble(d.ms)
@@ -54,7 +54,7 @@ locals {
 
   # Citas registradas cuyo nombre o CI NO aparece enmascarado (debe dar 0, requisito 11).
   kql_datos_personales = <<-KQL
-    ContainerLogV2
+    ${local.tabla_logs}
     | where PodNamespace == "${var.namespace_app}" and ContainerName == "api"
     | extend d = todynamic(LogMessage)
     | where tostring(d.evento) == "cita_creada"
@@ -116,31 +116,6 @@ locals {
         | summarize p95_ms = percentile(ms, 95)
       KQL
     }
-    reinicios = {
-      nombre      = "API: contenedores reiniciados"
-      descripcion = "Algún contenedor de la API se reinició en 5 minutos (/apagar, /romper, /memoria u OOMKilled)."
-      severidad   = 1
-      columna     = "reinicios"
-      umbral      = 0
-      consulta    = <<-KQL
-        KubePodInventory
-        | where Namespace == "${var.namespace_app}" and ContainerName endswith "/api"
-        | summarize r = max(ContainerRestartCount) - min(ContainerRestartCount) by ContainerName, Name
-        | summarize reinicios = sum(r)
-      KQL
-    }
-    nodos = {
-      nombre      = "AKS: nodo no disponible"
-      descripcion = "Algún nodo del clúster dejó de estar Ready (caída de una zona o del nodo)."
-      severidad   = 1
-      columna     = "nodos_no_listos"
-      umbral      = 0
-      consulta    = <<-KQL
-        KubeNodeInventory
-        | summarize arg_max(TimeGenerated, Status) by Computer
-        | summarize nodos_no_listos = countif(Status !contains "Ready" or Status contains "NotReady")
-      KQL
-    }
   }
 }
 
@@ -178,7 +153,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "alerta" {
 
   tags = local.etiquetas
 
-  depends_on = [time_sleep.workspace_listo]
+  depends_on = [time_sleep.workspace_listo, azapi_resource.tabla_api]
 }
 
 # ---------- Consulta guardada: datos personales en logs (requisito 11) ----------
@@ -232,10 +207,12 @@ resource "azurerm_application_insights_workbook" "tablero" {
       {
         type = 3, name = "nodos", customWidth = "50"
         content = {
-          version                  = "KqlItem/1.0", size = 4, title = "Nodos y réplicas de la API", visualization = "table"
+          version                  = "KqlItem/1.0", size = 4, title = "Peticiones por nodo y réplica (última hora del rango)", visualization = "table"
           queryType                = 0, resourceType = "microsoft.operationalinsights/workspaces"
           timeContextFromParameter = "Rango"
-          query                    = "KubeNodeInventory\n| summarize arg_max(TimeGenerated, Status, Labels) by Computer\n| extend zona = tostring(parse_json(Labels)[0]['topology.kubernetes.io/zone'])\n| join kind=leftouter (KubePodInventory | where Namespace == '${var.namespace_app}' and Name startswith 'api-citas' | summarize arg_max(TimeGenerated, PodStatus) by Name, Computer | where PodStatus == 'Running' | summarize replicas_api = count() by Computer) on Computer\n| project nodo = Computer, zona, estado = Status, replicas_api = coalesce(replicas_api, 0)"
+          query                    = "${local.kql_peticiones}
+| summarize peticiones = count(), errores = countif(error), ultima = max(TimeGenerated) by NodeName = tostring(column_ifexists('NodeName', '')), PodName
+| order by NodeName asc"
         }
       },
       {
@@ -268,10 +245,11 @@ resource "azurerm_application_insights_workbook" "tablero" {
       {
         type = 3, name = "reinicios", customWidth = "50"
         content = {
-          version                  = "KqlItem/1.0", size = 0, title = "Réplicas y reinicios de la API", visualization = "timechart"
+          version                  = "KqlItem/1.0", size = 0, title = "Réplicas de la API que atienden (por minuto)", visualization = "timechart"
           queryType                = 0, resourceType = "microsoft.operationalinsights/workspaces"
           timeContextFromParameter = "Rango"
-          query                    = "KubePodInventory\n| where Namespace == '${var.namespace_app}' and Name startswith 'api-citas'\n| summarize replicas_running = dcountif(Name, PodStatus == 'Running'), reinicios = max(ContainerRestartCount) by bin(TimeGenerated, 1m)"
+          query                    = "${local.kql_peticiones}
+| summarize replicas_atendiendo = dcount(PodName) by bin(TimeGenerated, 1m)"
         }
       },
       {

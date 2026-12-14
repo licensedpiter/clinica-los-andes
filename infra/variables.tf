@@ -171,9 +171,15 @@ variable "mascarar_datos" {
 
 # ---------- Monitoreo y alertas (bloque 4) ----------
 variable "container_insights" {
-  description = "Activar Container Insights (logs de contenedores e inventario de pods y nodos)"
+  description = "true: Container Insights (requiere identidad administrada, L1/L5). false: Fluent Bit + Logs Ingestion API con el service principal"
   type        = bool
-  default     = true
+  default     = false
+}
+
+variable "version_chart_fluent_bit" {
+  description = "Versión del chart fluent/fluent-bit (null = la última)"
+  type        = string
+  default     = null
 }
 
 variable "correos_alertas" {
