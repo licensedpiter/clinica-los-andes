@@ -188,3 +188,40 @@ del clúster, justamente para que el agente pueda crear esa solución (si no, el
 
 **Alternativa:** documentada como excepción conocida. Mejora posible: crear la solución desde Terraform
 (`azurerm_log_analytics_solution`) con etiquetas antes del clúster.
+
+---
+
+## L5. Container Insights no envía datos con service principal (consecuencia de L1)
+
+**Qué pasó:** con el clúster en modo service principal (L1), el agente de monitoreo de AKS arranca en
+modo *legacy auth* (clave del workspace) y no logra registrarse. Durante la sesión de pruebas del
+14/12/2026 no llegó ningún dato a Log Analytics (ni logs ni inventario), así que la alerta de errores no se
+disparó aunque se inyectó un 30 % de errores durante 15 minutos (run `49300638455`).
+
+**Evidencia:**
+
+- Diagnóstico del agente (run `49304682162`):
+
+  ```
+  *** setting up oneagent in legacy auth mode ***
+  Error resolving host during the onboarding request. Workspace might be deleted.
+  ```
+
+  El workspace existe y acepta ingesta pública (`publicNetworkAccessForIngestion: Enabled`).
+- El modo moderno (autenticación con Entra ID) exige identidad administrada. Se comprobó de nuevo en la
+  suscripción nueva (run del 14/12, prueba `cupo-identidad`):
+  `The directory object quota limit for the Tenant has been exceeded`.
+
+**Alternativa aplicada (`infra/monitoreo-fluentbit.tf`):**
+
+| Necesidad | Solución ideal | Alternativa aplicada |
+|---|---|---|
+| Logs de la API en Log Analytics (req. 10 y 11) | Container Insights → `ContainerLogV2` | **Fluent Bit** (DaemonSet, chart oficial) lee solo los logs del contenedor `api` y los envía por la **Logs Ingestion API** (endpoint + regla de recolección) a la tabla `ApiCitas_CL`, autenticado con el service principal (rol *Monitoring Metrics Publisher* solo sobre esa regla) |
+| Alerta de nodo caído | Consulta a `KubeNodeInventory` | **Métrica de plataforma** de AKS `kube_node_status_condition` (no necesita agente) |
+| Alerta de reinicios / pods caídos | Consulta a `KubePodInventory` | **Métrica de plataforma** `kube_pod_status_ready` del namespace de la API |
+
+`ApiCitas_CL` tiene las mismas columnas que `ContainerLogV2` (`PodName`, `PodNamespace`, `ContainerName`,
+`LogMessage`) más `NodeName`, así que el tablero, las alertas de errores y latencia y la consulta de datos
+personales no cambian.
+
+**Cómo volver a la solución ideal:** con identidad administrada, `container_insights = true`.

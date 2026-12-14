@@ -207,7 +207,7 @@ resource "azurerm_application_insights_workbook" "tablero" {
       {
         type = 3, name = "nodos", customWidth = "50"
         content = {
-          version                  = "KqlItem/1.0", size = 4, title = "Peticiones por nodo y réplica (última hora del rango)", visualization = "table"
+          version                  = "KqlItem/1.0", size = 4, title = "Peticiones por nodo y réplica", visualization = "table"
           queryType                = 0, resourceType = "microsoft.operationalinsights/workspaces"
           timeContextFromParameter = "Rango"
           query                    = "${local.kql_peticiones}\n| summarize peticiones = count(), errores = countif(error), ultima = max(TimeGenerated) by NodeName = tostring(column_ifexists('NodeName', '')), PodName\n| order by NodeName asc"
