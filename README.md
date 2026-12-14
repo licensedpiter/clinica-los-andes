@@ -146,3 +146,17 @@ terraform destroy -var-file=env/produccion.tfvars
 ```
 
 El grupo `rg-tfstate` (estado de Terraform) no se destruye: cuesta centavos al mes y sin él no se puede volver a destruir la plataforma.
+
+## Cambio de suscripción
+
+Si la suscripción no sirve (por ejemplo, Azure sin capacidad, ver `docs/limitaciones.md` L3), el
+proyecto se mueve a la de otro integrante sin tocar el código:
+
+1. Si la nueva suscripción está en el mismo directorio (UDI), se reutiliza el service principal
+   `gh-clinica-los-andes` (no consume cupo del directorio, L1). El dueño de la nueva suscripción le da
+   los mismos tres roles: `Contributor`, `User Access Administrator` y `Resource Policy Contributor`.
+2. En GitHub se cambia el secreto `AZURE_SUBSCRIPTION_ID`. Los demás secretos no cambian.
+3. `plan` de la plataforma: el workflow muestra las regiones permitidas, las zonas por tamaño de VM y
+   los tamaños de PostgreSQL de la nueva suscripción. Si hace falta, se cambia `ubicacion` en los `.tfvars`.
+4. `apply` de la capa `base` y después `apply` de la plataforma. El estado remoto se crea solo en la
+   nueva suscripción (`scripts/crear-backend.sh`).
