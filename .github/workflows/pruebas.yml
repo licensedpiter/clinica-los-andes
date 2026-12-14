@@ -114,7 +114,7 @@ jobs:
           kubectl -n "$NS" rollout status deployment/api-citas --timeout=300s
           sleep $(( ${{ inputs.minutos }} * 60 ))
           echo "== $(date +%H:%M:%S) Alertas disparadas en el grupo"
-          az rest --method get --url "https://management.azure.com/subscriptions/$(az account show --query id -o tsv)/providers/Microsoft.AlertsManagement/alerts?api-version=2019-05-05-preview&targetResourceGroup=$RG&timeRange=1h" \
+          az rest --method get --url "https://management.azure.com/subscriptions/$(az account show --query id -o tsv)/providers/Microsoft.AlertsManagement/alerts?api-version=2019-05-05-preview&timeRange=1h" \
             --query "value[].{alerta:properties.essentials.alertRule, estado:properties.essentials.monitorCondition, inicio:properties.essentials.startDateTime}" -o table || true
           echo "== $(date +%H:%M:%S) Se restablece ERROR_RATE=0"
           kubectl -n "$NS" set env deployment/api-citas ERROR_RATE=0
@@ -134,6 +134,15 @@ jobs:
           q "Peticiones por pod" "$BASE | summarize peticiones=count() by PodName"
           q "Requisito 11: citas con nombre o CI sin enmascarar (debe ser 0)" 'ContainerLogV2 | where PodNamespace == "clinica" and ContainerName == "api" | extend d = todynamic(LogMessage) | where tostring(d.evento) == "cita_creada" | extend paciente = tostring(d.paciente), ci = tostring(d.ci) | summarize citas=count(), sin_enmascarar=countif(paciente !contains "*" or ci !contains "*"), ejemplo_paciente=take_any(paciente), ejemplo_ci=take_any(ci)'
           q "Nodos" 'KubeNodeInventory | summarize arg_max(TimeGenerated, Status) by Computer'
+          q "Tasa de errores por 5 minutos (lo que evalúa la alerta)" "$BASE | summarize peticiones=count(), errores=countif(error) by bin(TimeGenerated, 5m) | extend tasa_error = round(100.0*errores/peticiones, 1) | order by TimeGenerated desc | take 12"
+          q "Ingesta por tabla" 'union withsource=tabla ContainerLogV2, KubePodInventory, KubeNodeInventory | summarize filas=count(), ultima=max(TimeGenerated) by tabla'
+          echo; echo "== Alertas disparadas (últimas 24 h)"
+          az rest --method get --url "https://management.azure.com/subscriptions/$(az account show --query id -o tsv)/providers/Microsoft.AlertsManagement/alerts?api-version=2019-05-05-preview&timeRange=1d" \
+            --query "value[].{alerta:properties.essentials.alertRule, estado:properties.essentials.monitorCondition, severidad:properties.essentials.severity, inicio:properties.essentials.startDateTime}" -o table
+          echo; echo "== Reglas de alerta"
+          az monitor scheduled-query list -g "$RG" --query "[].{nombre:displayName, habilitada:enabled, frecuencia:evaluationFrequency}" -o table
+          echo; echo "== Correos del grupo de acciones"
+          az monitor action-group list -g "$RG" --query "[].emailReceivers[].emailAddress" -o tsv
 
       # ---------- Requisito 12: pérdida de datos y restauración a un punto en el tiempo ----------
       - name: Restauración de PostgreSQL (PITR) con RTO y RPO
