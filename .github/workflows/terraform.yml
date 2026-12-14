@@ -136,7 +136,8 @@ jobs:
             sort -u || true
 
       - name: Backend de estado (se crea si no existe)
-        run: "$GITHUB_WORKSPACE/scripts/crear-backend.sh" "$(grep -E '^ubicacion' "$TFVARS" | cut -d'"' -f2)" >> "$GITHUB_ENV"
+        run: |
+          "$GITHUB_WORKSPACE/scripts/crear-backend.sh" "$(grep -E '^ubicacion' "$TFVARS" | cut -d'"' -f2)" >> "$GITHUB_ENV"
 
       # El Key Vault tiene el firewall cerrado. Cada runner de GitHub sale con una IP distinta,
       # así que se agrega su IP antes de que Terraform lea el secreto (si no, plan/destroy dan 403).
