@@ -285,6 +285,16 @@ jobs:
           done
           echo "(fin de la lista)"
 
+      # Servidores restaurados en pruebas de recuperación (no están en el estado de Terraform):
+      # se borran antes, si no bloquean el borrado de la subred (docs/recuperacion.md, camino B).
+      - name: Borrar servidores restaurados en pruebas
+        if: env.PLATAFORMA == 'true' && inputs.accion == 'destroy'
+        run: |
+          RG="rg-clinica-${{ inputs.entorno }}"
+          for v in $(az postgres flexible-server list -g "$RG" --query "[?contains(name,'-rest-')].name" -o tsv 2>/dev/null); do
+            echo "Borrando $v"; az postgres flexible-server delete -g "$RG" -n "$v" --yes -o none
+          done
+
       - name: terraform destroy
         if: inputs.accion == 'destroy'
         # Reintento: a veces Azure tarda en liberar las subredes y los NSG quedan "en uso".
