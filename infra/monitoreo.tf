@@ -210,9 +210,7 @@ resource "azurerm_application_insights_workbook" "tablero" {
           version                  = "KqlItem/1.0", size = 4, title = "Peticiones por nodo y réplica (última hora del rango)", visualization = "table"
           queryType                = 0, resourceType = "microsoft.operationalinsights/workspaces"
           timeContextFromParameter = "Rango"
-          query                    = "${local.kql_peticiones}
-| summarize peticiones = count(), errores = countif(error), ultima = max(TimeGenerated) by NodeName = tostring(column_ifexists('NodeName', '')), PodName
-| order by NodeName asc"
+          query                    = "${local.kql_peticiones}\n| summarize peticiones = count(), errores = countif(error), ultima = max(TimeGenerated) by NodeName = tostring(column_ifexists('NodeName', '')), PodName\n| order by NodeName asc"
         }
       },
       {
@@ -248,8 +246,7 @@ resource "azurerm_application_insights_workbook" "tablero" {
           version                  = "KqlItem/1.0", size = 0, title = "Réplicas de la API que atienden (por minuto)", visualization = "timechart"
           queryType                = 0, resourceType = "microsoft.operationalinsights/workspaces"
           timeContextFromParameter = "Rango"
-          query                    = "${local.kql_peticiones}
-| summarize replicas_atendiendo = dcount(PodName) by bin(TimeGenerated, 1m)"
+          query                    = "${local.kql_peticiones}\n| summarize replicas_atendiendo = dcount(PodName) by bin(TimeGenerated, 1m)"
         }
       },
       {
