@@ -152,6 +152,13 @@ jobs:
           ahora() { date -u +%FT%TZ; }
           seg() { date -u -d "$1" +%s; }
           resumen() { curl -s -m 10 "http://$IP/citas/resumen"; echo; }
+          echo "== Limpieza: servidores restaurados de pruebas anteriores"
+          for v in $(az postgres flexible-server list -g "$RG" --query "[?contains(name,'-rest-')].name" -o tsv); do
+            for i in $(seq 1 40); do
+              az postgres flexible-server delete -g "$RG" -n "$v" --yes -o none 2>/dev/null && { echo "borrado $v"; break; }
+              echo "$v todavía en creación; se espera 30 s"; sleep 30
+            done
+          done
           SRC=$(az postgres flexible-server list -g "$RG" --query "[?!contains(name,'-rest-')]|[0].name" -o tsv)
           az postgres flexible-server show -g "$RG" -n "$SRC" -o json > origen.json
           HOST_ORIG=$(jq -r .fullyQualifiedDomainName origen.json)
@@ -205,7 +212,6 @@ jobs:
           PUNTO=$(date -u -d "$T_PERDIDA - 60 seconds" +%FT%TZ)
           NUEVO="psql-clinica-${{ inputs.entorno }}-rest-$(date -u +%H%M)"
           echo "Punto de restauración: $PUNTO · servidor nuevo: $NUEVO"
-          set -x
           jq -n --argjson o "$(cat origen.json)" --arg punto "$PUNTO" '{
             location: ($o.location | ascii_downcase | gsub(" "; "")),
             tags: $o.tags,
@@ -221,9 +227,8 @@ jobs:
           T_INICIO_REST=$(ahora)
           az rest --method put --body @restaurar.json \
             --url "https://management.azure.com$(dirname "$(jq -r .id origen.json)")/$NUEVO?api-version=2024-08-01" -o json | head -c 1500
-          set +x
           for i in $(seq 1 80); do
-            ESTADO=$(az postgres flexible-server show -g "$RG" -n "$NUEVO" --query state -o tsv 2>/dev/null)
+            ESTADO=$(az postgres flexible-server show -g "$RG" -n "$NUEVO" --query state -o tsv 2>/dev/null || true)
             echo "$(date -u +%H:%M:%S) estado: ${ESTADO:-creando}"; [ "$ESTADO" = "Ready" ] && break; sleep 30
           done
           T_FIN_REST=$(ahora)
