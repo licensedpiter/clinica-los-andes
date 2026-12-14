@@ -8,7 +8,7 @@ on:
       prueba:
         description: "Qué probar"
         type: choice
-        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico]
+        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico, restauracion]
         default: resiliencia
       minutos:
         description: "Duración del tráfico (solo para 'trafico' y 'alerta-errores')"
@@ -134,6 +134,105 @@ jobs:
           q "Peticiones por pod" "$BASE | summarize peticiones=count() by PodName"
           q "Requisito 11: citas con nombre o CI sin enmascarar (debe ser 0)" 'ContainerLogV2 | where PodNamespace == "clinica" and ContainerName == "api" | extend d = todynamic(LogMessage) | where tostring(d.evento) == "cita_creada" | extend paciente = tostring(d.paciente), ci = tostring(d.ci) | summarize citas=count(), sin_enmascarar=countif(paciente !contains "*" or ci !contains "*"), ejemplo_paciente=take_any(paciente), ejemplo_ci=take_any(ci)'
           q "Nodos" 'KubeNodeInventory | summarize arg_max(TimeGenerated, Status) by Computer'
+
+      # ---------- Requisito 12: pérdida de datos y restauración a un punto en el tiempo ----------
+      - name: Restauración de PostgreSQL (PITR) con RTO y RPO
+        if: inputs.prueba == 'restauracion'
+        timeout-minutes: 90
+        run: |
+          ahora() { date -u +%FT%TZ; }
+          seg() { date -u -d "$1" +%s; }
+          resumen() { curl -s -m 10 "http://$IP/citas/resumen"; echo; }
+          SRC=$(az postgres flexible-server list -g "$RG" --query "[?!contains(name,'-rest-')]|[0].name" -o tsv)
+          az postgres flexible-server show -g "$RG" -n "$SRC" -o json > origen.json
+          HOST_ORIG=$(jq -r .fullyQualifiedDomainName origen.json)
+          echo "Servidor de origen: $SRC ($HOST_ORIG)"
+          echo "Respaldo más antiguo disponible: $(jq -r .backup.earliestRestoreDate origen.json)"
+
+          sql() {  # ejecuta SQL dentro del clúster, con la contraseña montada desde Key Vault
+            cat <<YAML | kubectl apply -f - >/dev/null
+          apiVersion: batch/v1
+          kind: Job
+          metadata: { name: sql-$1, namespace: $NS }
+          spec:
+            backoffLimit: 0
+            template:
+              spec:
+                restartPolicy: Never
+                securityContext: { runAsNonRoot: true, runAsUser: 70 }
+                containers:
+                  - name: psql
+                    image: postgres:16-alpine
+                    env:
+                      - { name: PGHOST, value: "$2" }
+                      - { name: PGDATABASE, value: citas }
+                      - { name: PGUSER, value: clinica }
+                      - { name: PGSSLMODE, value: require }
+                    command: ["/bin/sh", "-c"]
+                    args: ['PGPASSWORD="\$(cat /mnt/secretos/db-password)" psql -v ON_ERROR_STOP=1 -c "$3"']
+                    volumeMounts: [{ name: secretos, mountPath: /mnt/secretos, readOnly: true }]
+                volumes:
+                  - name: secretos
+                    csi:
+                      driver: secrets-store.csi.k8s.io
+                      readOnly: true
+                      volumeAttributes: { secretProviderClass: kv-clinica }
+                      nodePublishSecretRef: { name: secrets-store-creds }
+          YAML
+            kubectl -n "$NS" wait --for=condition=complete "job/sql-$1" --timeout=180s
+            kubectl -n "$NS" logs "job/sql-$1"; kubectl -n "$NS" delete job "sql-$1" --wait=false >/dev/null
+          }
+
+          echo; echo "===== 1) Estado antes de la pérdida ($(ahora))"
+          resumen
+          sql antes "$HOST_ORIG" "SELECT count(*) AS citas, max(creada) AS ultima FROM citas"
+
+          echo; echo "===== 2) Pérdida simulada: se borran todas las citas"
+          T_PERDIDA=$(ahora); echo "Hora de la pérdida: $T_PERDIDA"
+          sql perdida "$HOST_ORIG" "DELETE FROM citas"
+          resumen
+
+          echo; echo "===== 3) Restauración a un punto anterior (1 minuto antes de la pérdida)"
+          PUNTO=$(date -u -d "$T_PERDIDA - 60 seconds" +%FT%TZ)
+          NUEVO="psql-clinica-${{ inputs.entorno }}-rest-$(date -u +%H%M)"
+          echo "Punto de restauración: $PUNTO · servidor nuevo: $NUEVO"
+          jq -n --argjson o "$(cat origen.json)" --arg punto "$PUNTO" '{
+            location: ($o.location | ascii_downcase | gsub(" "; "")),
+            tags: $o.tags,
+            sku: $o.sku,
+            properties: {
+              createMode: "PointInTimeRestore",
+              sourceServerResourceId: $o.id,
+              pointInTimeUTC: $punto,
+              network: { delegatedSubnetResourceId: $o.network.delegatedSubnetResourceId,
+                         privateDnsZoneArmResourceId: $o.network.privateDnsZoneArmResourceId }
+            }}' > restaurar.json
+          T_INICIO_REST=$(ahora)
+          az rest --method put --body @restaurar.json \
+            --url "https://management.azure.com$(dirname "$(jq -r .id origen.json)")/$NUEVO?api-version=2024-08-01" -o none
+          for i in $(seq 1 80); do
+            ESTADO=$(az postgres flexible-server show -g "$RG" -n "$NUEVO" --query state -o tsv 2>/dev/null)
+            echo "$(date -u +%H:%M:%S) estado: ${ESTADO:-creando}"; [ "$ESTADO" = "Ready" ] && break; sleep 30
+          done
+          T_FIN_REST=$(ahora)
+          HOST_NUEVO=$(az postgres flexible-server show -g "$RG" -n "$NUEVO" --query fullyQualifiedDomainName -o tsv)
+          sql restaurado "$HOST_NUEVO" "SELECT count(*) AS citas, max(creada) AS ultima FROM citas"
+
+          echo; echo "===== 4) La API se reconecta al servidor restaurado"
+          kubectl -n "$NS" set env deployment/api-citas DB_HOST="$HOST_NUEVO"
+          kubectl -n "$NS" rollout status deployment/api-citas --timeout=300s
+          curl -s --retry 10 --retry-delay 5 --retry-all-errors "http://$IP/ready"; echo
+          T_SERVICIO=$(ahora)
+          resumen > final.json; cat final.json
+          ULTIMA=$(jq -r .ultima_creada final.json)
+
+          echo; echo "===== Resultado"
+          echo "Pérdida:                 $T_PERDIDA"
+          echo "Restauración:            $T_INICIO_REST -> $T_FIN_REST ($(( ($(seg $T_FIN_REST) - $(seg $T_INICIO_REST)) / 60 )) min)"
+          echo "Servicio restablecido:   $T_SERVICIO"
+          echo "RTO (pérdida -> servicio con datos): $(( ($(seg $T_SERVICIO) - $(seg $T_PERDIDA)) / 60 )) min  (objetivo <= 60)"
+          echo "RPO (pérdida -> último dato recuperado): $(( ($(seg $T_PERDIDA) - $(seg "$ULTIMA")) / 60 )) min  (objetivo <= 15)"
+          echo; echo "Servidor restaurado: $NUEVO ($HOST_NUEVO). Ver docs/recuperacion.md para dejar Terraform consistente."
 
       # ---------- Tráfico de fondo (para llenar el tablero antes de la defensa) ----------
       - name: Tráfico de fondo
