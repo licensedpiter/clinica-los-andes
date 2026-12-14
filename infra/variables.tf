@@ -202,3 +202,10 @@ variable "umbral_p95_ms" {
   type    = number
   default = 500
 }
+
+# ---------- Gobernanza (bloque 5) ----------
+variable "politica_etiquetas" {
+  description = "Asignar al grupo de la plataforma la política que exige etiquetas (requiere aplicar antes infra/base)"
+  type        = bool
+  default     = true
+}

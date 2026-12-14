@@ -158,6 +158,9 @@ metadata:
   namespace: ${namespace}
   labels:
     app: api-citas
+  annotations:
+    # La IP pública la crea AKS en el grupo MC_*: se le ponen las mismas etiquetas (requisito 13).
+    service.beta.kubernetes.io/azure-pip-tags: "${etiquetas}"
 spec:
   type: LoadBalancer
   selector:

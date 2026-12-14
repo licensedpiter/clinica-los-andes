@@ -9,6 +9,11 @@ on:
         type: choice
         options: [plan, apply, destroy]
         default: plan
+      capa:
+        description: "Capa: plataforma (se crea y destruye por sesión) o base (accesos, presupuesto, política)"
+        type: choice
+        options: [plataforma, base]
+        default: plataforma
       entorno:
         description: "Entorno"
         type: choice
@@ -19,7 +24,7 @@ permissions:
   id-token: write # OIDC: GitHub obtiene un token sin contraseñas guardadas
   contents: read
 
-concurrency: terraform-${{ inputs.entorno }}
+concurrency: terraform-${{ inputs.capa }}-${{ inputs.entorno }}
 
 env:
   ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -30,7 +35,9 @@ env:
   TF_VAR_aks_sp_client_id: ${{ secrets.AZURE_CLIENT_ID }}
   TF_VAR_aks_sp_secret: ${{ secrets.AKS_SP_SECRET }}
   TF_VAR_aks_sp_object_id: ${{ secrets.AKS_SP_OBJECT_ID }}
-  TFVARS: env/${{ inputs.entorno }}.tfvars
+  TFVARS: ${{ inputs.capa == 'base' && 'base.tfvars' || format('env/{0}.tfvars', inputs.entorno) }}
+  ESTADO: clinica-${{ inputs.capa == 'base' && 'base' || inputs.entorno }}.tfstate
+  PLATAFORMA: ${{ inputs.capa != 'base' }}
   # Correos de las alertas (variable del repositorio CORREOS_ALERTAS, p. ej. ["a@b.com","c@d.com"]).
   TF_VAR_correos_alertas: ${{ vars.CORREOS_ALERTAS || '[]' }}
 
@@ -39,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: infra
+        working-directory: ${{ inputs.capa == 'base' && 'infra/base' || 'infra' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -47,7 +54,7 @@ jobs:
       # Se construye y escanea ANTES de tocar Azure: si la imagen tiene vulnerabilidades críticas,
       # el pipeline se detiene sin crear ni cambiar nada. En `plan` sirve como chequeo (no se sube).
       - name: Construir la imagen de la API
-        if: inputs.accion != 'destroy'
+        if: env.PLATAFORMA == 'true' && (inputs.accion != 'destroy')
         working-directory: app
         run: |
           echo "TAG=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
@@ -59,7 +66,7 @@ jobs:
       # acceso a Azure. Política: falla con vulnerabilidades CRITICAL que ya tienen parche;
       # las HIGH y las que no tienen parche quedan en el reporte (artefacto "trivy").
       - name: Escanear la imagen con Trivy
-        if: inputs.accion != 'destroy'
+        if: env.PLATAFORMA == 'true' && (inputs.accion != 'destroy')
         working-directory: .
         env:
           TRIVY_IMAGEN: ghcr.io/aquasecurity/trivy:0.76.1
@@ -89,7 +96,7 @@ jobs:
           fi
 
       - name: Guardar el reporte de Trivy
-        if: always() && inputs.accion != 'destroy'
+        if: env.PLATAFORMA == 'true' && (always() && inputs.accion != 'destroy')
         uses: actions/upload-artifact@v4
         with:
           name: trivy-${{ inputs.entorno }}-${{ github.run_number }}
@@ -108,7 +115,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Regiones permitidas y zonas disponibles por tamaño de VM
-        if: inputs.accion == 'plan'
+        if: env.PLATAFORMA == 'true' && (inputs.accion == 'plan')
         run: |
           REGIONES=$(az policy assignment list --query "[?contains(displayName,'region') || contains(displayName,'location')].parameters.listOfAllowedLocations.value[]" -o tsv)
           for r in $REGIONES; do
@@ -120,7 +127,7 @@ jobs:
       # Evidencia de la limitación L3: tamaños de PostgreSQL que Azure ofrece a esta suscripción
       # en la región (si aparecen aquí y aun así falla la creación, el problema es de capacidad de Azure).
       - name: PostgreSQL ofrecido en la región (diagnóstico L3)
-        if: inputs.accion == 'plan'
+        if: env.PLATAFORMA == 'true' && (inputs.accion == 'plan')
         run: |
           REGION=$(grep -E '^ubicacion' "$TFVARS" | cut -d'"' -f2)
           echo "Región: $REGION"
@@ -129,11 +136,12 @@ jobs:
             sort -u || true
 
       - name: Backend de estado (se crea si no existe)
-        run: ../scripts/crear-backend.sh "$(grep -E '^ubicacion' "$TFVARS" | cut -d'"' -f2)" >> "$GITHUB_ENV"
+        run: "$GITHUB_WORKSPACE/scripts/crear-backend.sh" "$(grep -E '^ubicacion' "$TFVARS" | cut -d'"' -f2)" >> "$GITHUB_ENV"
 
       # El Key Vault tiene el firewall cerrado. Cada runner de GitHub sale con una IP distinta,
       # así que se agrega su IP antes de que Terraform lea el secreto (si no, plan/destroy dan 403).
       - name: Permitir la IP del runner en el Key Vault
+        if: env.PLATAFORMA == 'true'
         run: |
           IP=$(curl -fsS https://api.ipify.org)
           echo "IP del runner: $IP"
@@ -150,7 +158,7 @@ jobs:
             -backend-config="resource_group_name=rg-tfstate" \
             -backend-config="storage_account_name=$SA" \
             -backend-config="container_name=tfstate" \
-            -backend-config="key=clinica-${{ inputs.entorno }}.tfstate"
+            -backend-config="key=$ESTADO"
 
       - name: terraform fmt y validate
         run: |
@@ -166,13 +174,13 @@ jobs:
         run: terraform apply -input=false -auto-approve -var-file="$TFVARS"
 
       - name: Verificar nodos y zonas
-        if: inputs.accion == 'apply'
+        if: env.PLATAFORMA == 'true' && (inputs.accion == 'apply')
         run: |
           az aks get-credentials -g "$(terraform output -raw grupo_recursos)" -n "$(terraform output -raw aks_nombre)" --overwrite-existing
           kubectl get nodes -L topology.kubernetes.io/zone -o wide
 
       - name: Secreto de Key Vault en el clúster y prueba de PostgreSQL
-        if: inputs.accion == 'apply'
+        if: env.PLATAFORMA == 'true' && (inputs.accion == 'apply')
         run: |
           NS=$(terraform output -raw namespace_app)
           echo "== CSI driver"
@@ -189,7 +197,7 @@ jobs:
 
       # ---------- Bloque 3: subir la imagen y desplegar la API ----------
       - name: Subir la imagen al ACR
-        if: inputs.accion == 'apply'
+        if: env.PLATAFORMA == 'true' && (inputs.accion == 'apply')
         run: |
           ACR=$(terraform output -raw acr_servidor)
           docker tag "citas-api:$TAG" "$ACR/citas-api:$TAG"
@@ -206,7 +214,7 @@ jobs:
           az acr repository show-tags -n "$(terraform output -raw acr_nombre)" --repository citas-api --orderby time_desc -o table
 
       - name: Desplegar la API de citas
-        if: inputs.accion == 'apply'
+        if: env.PLATAFORMA == 'true' && (inputs.accion == 'apply')
         run: |
           NS=$(terraform output -raw namespace_app)
           terraform output -raw manifiesto_app | sed "s/__TAG__/$TAG/g" > "$RUNNER_TEMP/api-citas.yaml"
@@ -248,6 +256,33 @@ jobs:
           kubectl -n "$NS" logs -l app=api-citas --tail=200 | grep '"evento": "cita_creada"' | tail -n 1
 
           echo "### API de citas: http://$IP (imagen \`citas-api:$TAG\`)" >> "$GITHUB_STEP_SUMMARY"
+
+      # ---------- Bloque 5: evidencia de gobernanza (requisito 13) ----------
+      - name: Demostrar la política de etiquetas y revisar etiquetas
+        if: env.PLATAFORMA == 'true' && inputs.accion == 'apply'
+        continue-on-error: true
+        run: |
+          RG=$(terraform output -raw grupo_recursos)
+          MC=$(az aks show -g "$RG" -n "$(terraform output -raw aks_nombre)" --query nodeResourceGroup -o tsv)
+          echo "== Intento de crear un recurso SIN etiquetas en $RG (la política debe rechazarlo)"
+          # La asignación de una política puede tardar unos minutos en aplicarse: se reintenta.
+          for intento in $(seq 1 15); do
+            if az network public-ip create -g "$RG" -n pip-sin-etiquetas --sku Standard -o none 2> error.txt; then
+              echo "Intento $intento: aún no se aplica la política; se borra el recurso y se reintenta en 60 s"
+              az network public-ip delete -g "$RG" -n pip-sin-etiquetas -o none
+              sleep 60
+            else
+              cat error.txt
+              grep -q RequestDisallowedByPolicy error.txt && echo "RESULTADO: bloqueado por la política" && break
+              sleep 60
+            fi
+          done
+          echo "== Recursos sin alguna etiqueta obligatoria ($RG y $MC)"
+          for g in "$RG" "$MC"; do
+            az resource list -g "$g" -o tsv \
+              --query "[?tags.centro_costo==null || tags.entorno==null || tags.propietario==null].[resourceGroup, type, name]"
+          done
+          echo "(fin de la lista)"
 
       - name: terraform destroy
         if: inputs.accion == 'destroy'

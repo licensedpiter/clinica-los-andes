@@ -23,5 +23,6 @@ locals {
     memoria_request = var.recursos_api.memoria_request
     memoria_limite  = var.recursos_api.memoria_limite
     mascarar_datos  = var.mascarar_datos ? "true" : "false"
+    etiquetas       = join(",", [for k, v in local.etiquetas : "${k}=${v}"])
   })
 }
