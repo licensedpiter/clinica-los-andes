@@ -1,5 +1,5 @@
 entorno        = "pruebas"
-ubicacion      = "southafricanorth" # única región permitida con zonas para B2s_v2 (ver docs/limitaciones.md, L2)
+ubicacion      = "chilecentral" # suscripción nueva: región más cercana con zonas (docs/limitaciones.md, L2 y L3)
 zonas          = ["1", "2"]
 tamano_nodo    = "Standard_B2s_v2"
 cantidad_nodos = 2

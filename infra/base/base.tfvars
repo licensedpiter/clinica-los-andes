@@ -1,4 +1,4 @@
-ubicacion               = "southafricanorth"
+ubicacion               = "chilecentral"
 presupuesto_mensual_usd = 30
 
 # Object ID de cada cuenta: az ad user show --id <correo@udivirtual.com.bo> --query id -o tsv
