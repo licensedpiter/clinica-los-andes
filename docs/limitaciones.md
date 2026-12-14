@@ -225,3 +225,13 @@ disparó aunque se inyectó un 30 % de errores durante 15 minutos (run `49300638
 personales no cambian.
 
 **Cómo volver a la solución ideal:** con identidad administrada, `container_insights = true`.
+
+**Resultado de la alternativa (14/12/2026, runs `49327147600` y siguientes):**
+
+- Fluent Bit envía y Azure acepta los lotes: `http_status=204, table=ApiCitasEntrada` (run `49330014911`).
+- Consulta al workspace (run `49329520009`): 598 peticiones en `ApiCitas_CL`, 100 % de disponibilidad,
+  p95 = 23 ms, repartidas entre los 2 pods y los 2 nodos; 110 citas con nombre y CI enmascarados, **0 sin
+  enmascarar** (requisito 11).
+- Alertas: `alerta-pods` (métrica) se disparó durante el despliegue y se resolvió sola; `alerta-errores`
+  (logs) se disparó a las 16:13 UTC, unos 5 minutos después de inyectar `ERROR_RATE=0.3`
+  (run `49329932370`). Los correos llegan al grupo de acciones.
