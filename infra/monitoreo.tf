@@ -65,6 +65,13 @@ locals {
   KQL
 }
 
+# El servicio de alertas tarda en "ver" un workspace recién creado; sin esta espera, algunas
+# alertas fallan con "The workspace could not be found" (run 49188235554).
+resource "time_sleep" "workspace_listo" {
+  create_duration = "90s"
+  depends_on      = [azurerm_log_analytics_workspace.la]
+}
+
 # ---------- Alertas por correo (requisito 10) ----------
 resource "azurerm_monitor_action_group" "correo" {
   name                = "ag-${local.prefijo}"
@@ -170,6 +177,8 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "alerta" {
   }
 
   tags = local.etiquetas
+
+  depends_on = [time_sleep.workspace_listo]
 }
 
 # ---------- Consulta guardada: datos personales en logs (requisito 11) ----------
