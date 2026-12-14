@@ -124,6 +124,7 @@ Message: "We do not have sufficient capacity for the requested compute size in t
 | 21:00 | `49188235554` | Bloques 1 a 5 completos | ❌ `RegionalAllocationFailed` |
 | 21:13 | `49189371737` | Reintento con el resto ya creado | ❌ `RegionalAllocationFailed` |
 | 21:28 | `49191877305` | Reintento sin cambios | ❌ `RegionalAllocationFailed` |
+| 14/12 07:21 | `49274453405` | Reintento al día siguiente | ❌ `RegionalAllocationFailed` |
 
 Después de cada intento fallido se ejecutó `destroy` para no consumir crédito (último: run `49189886008`).
 
@@ -158,4 +159,5 @@ PostgreSQL implicaría perder los dos nodos en zonas distintas (requisito 3).
 **Cambio que se mantiene:** el servidor no fija zona (`zona_bd = null`) para que Azure lo ubique donde
 haya capacidad.
 
-**Cómo continuar:** reintentar el `apply` más tarde; la falta de capacidad de Azure es temporal.
+**Decisión final:** tras 13 horas sin capacidad, el grupo cambia a la suscripción de otro integrante
+(ver la sección "Cambio de suscripción" del README).
