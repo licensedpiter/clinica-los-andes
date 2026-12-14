@@ -38,8 +38,8 @@ env:
   TFVARS: ${{ inputs.capa == 'base' && 'base.tfvars' || format('env/{0}.tfvars', inputs.entorno) }}
   ESTADO: clinica-${{ inputs.capa == 'base' && 'base' || inputs.entorno }}.tfstate
   PLATAFORMA: ${{ inputs.capa != 'base' }}
-  # Correos de las alertas (variable del repositorio CORREOS_ALERTAS, p. ej. ["a@b.com","c@d.com"]).
-  TF_VAR_correos_alertas: ${{ vars.CORREOS_ALERTAS || '[]' }}
+  # Correos de las alertas: variable del repositorio CORREOS_ALERTAS (se normaliza en un paso).
+  CORREOS_ALERTAS: ${{ vars.CORREOS_ALERTAS }}
 
 jobs:
   terraform:
@@ -152,6 +152,13 @@ jobs:
             az keyvault network-rule add -n "$KV" --ip-address "$IP" -o none
             sleep 30   # el firewall tarda unos segundos en aplicar la regla
           fi
+
+      # Acepta "a@b.com, c@d.com", ["a@b.com"] o con comillas tipográficas: extrae los correos válidos.
+      - name: Correos de alertas
+        run: |
+          LISTA=$(printf '%s' "$CORREOS_ALERTAS" | grep -oE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' | jq -R . | jq -sc . || echo '[]')
+          echo "Correos que recibirán las alertas: $(echo "$LISTA" | jq -r 'length') ($(echo "$LISTA" | jq -r 'map(sub("(?<u>^.).*@"; "\(.u)***@")) | join(", ")'))"
+          echo "TF_VAR_correos_alertas=$LISTA" >> "$GITHUB_ENV"
 
       - name: terraform init
         run: |
