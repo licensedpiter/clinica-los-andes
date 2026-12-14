@@ -29,16 +29,21 @@ spec:
       # zone es obligatorio (DoNotSchedule); el reparto por nodo es preferente.
       # nodeTaintsPolicy Honor: un nodo caído o en drain (con taint) no cuenta como zona, así las
       # réplicas que se pierden se vuelven a crear en la zona sana en vez de quedar en Pending.
+      # matchLabelKeys pod-template-hash: cada versión se reparte por separado. Sin esto, en un rolling
+      # update las réplicas viejas cuentan en el reparto y las nuevas pueden quedar todas en una zona
+      # (visto en la prueba de resiliencia, run 49296164831).
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: topology.kubernetes.io/zone
           whenUnsatisfiable: DoNotSchedule
           nodeTaintsPolicy: Honor
+          matchLabelKeys: [pod-template-hash]
           labelSelector:
             matchLabels: { app: api-citas }
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
           labelSelector:
             matchLabels: { app: api-citas }
       terminationGracePeriodSeconds: 30
