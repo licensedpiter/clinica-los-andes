@@ -228,8 +228,8 @@ personales no cambian.
 
 **Resultado de la alternativa (14/12/2026, runs `49327147600` y siguientes):**
 
-- Fluent Bit envía y Azure acepta los lotes: `http_status=204, table=ApiCitasEntrada` (run `49330014911`).
-- Consulta al workspace (run `49329520009`): 598 peticiones en `ApiCitas_CL`, 100 % de disponibilidad,
+- Fluent Bit envía y Azure acepta los lotes: `http_status=204, table=ApiCitasEntrada` (run `49329420773`).
+- Consulta al workspace (run `49329603772`): 598 peticiones en `ApiCitas_CL`, 100 % de disponibilidad,
   p95 = 23 ms, repartidas entre los 2 pods y los 2 nodos; 110 citas con nombre y CI enmascarados, **0 sin
   enmascarar** (requisito 11).
 - Alertas: `alerta-pods` (métrica) se disparó durante el despliegue y se resolvió sola; `alerta-errores`
