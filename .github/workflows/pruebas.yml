@@ -8,7 +8,7 @@ on:
       prueba:
         description: "Qué probar"
         type: choice
-        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico, restauracion, diagnostico-monitoreo]
+        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico, restauracion, diagnostico-monitoreo, cupo-identidad]
         default: resiliencia
       minutos:
         description: "Duración del tráfico (solo para 'trafico' y 'alerta-errores')"
@@ -254,6 +254,17 @@ jobs:
           done
           az monitor log-analytics workspace show -g "$RG" -n "log-clinica-${{ inputs.entorno }}" --query "{id:customerId, publico_ingesta:publicNetworkAccessForIngestion, cuota:workspaceCapping}" -o json
           az monitor data-collection rule list -g "$RG" -o table 2>/dev/null || true
+
+      - name: ¿Hay cupo para identidades administradas? (L1)
+        if: inputs.prueba == 'cupo-identidad'
+        run: |
+          az rest --method get --url "https://graph.microsoft.com/v1.0/organization?\$select=directorySizeQuota" -o json || true
+          if az identity create -g "$RG" -n id-prueba-cupo --tags centro_costo=clinica-los-andes entorno=${{ inputs.entorno }} propietario=grupo-aas8501 -o table; then
+            echo "RESULTADO: SÍ se pudo crear una identidad administrada"
+            az identity delete -g "$RG" -n id-prueba-cupo
+          else
+            echo "RESULTADO: NO se pudo crear (L1 sigue vigente)"
+          fi
 
       # ---------- Tráfico de fondo (para llenar el tablero antes de la defensa) ----------
       - name: Tráfico de fondo
