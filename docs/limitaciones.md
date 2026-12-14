@@ -125,6 +125,8 @@ Message: "We do not have sufficient capacity for the requested compute size in t
 | 21:13 | `49189371737` | Reintento con el resto ya creado | ❌ `RegionalAllocationFailed` |
 | 21:28 | `49191877305` | Reintento sin cambios | ❌ `RegionalAllocationFailed` |
 | 14/12 07:21 | `49274453405` | Reintento al día siguiente | ❌ `RegionalAllocationFailed` |
+| 14/12 08:55 | `49290693015` | **Otra suscripción** (otro integrante), región `chilecentral`, B1ms | ❌ `RegionalAllocationFailed` |
+| 14/12 09:00 | `49292607943` | Misma suscripción y región, **General Purpose `GP_Standard_D2ds_v5`** | ✅ Creado; API, secreto, TLS y política verificados |
 
 Después de cada intento fallido se ejecutó `destroy` para no consumir crédito (último: run `49189886008`).
 
@@ -159,5 +161,30 @@ PostgreSQL implicaría perder los dos nodos en zonas distintas (requisito 3).
 **Cambio que se mantiene:** el servidor no fija zona (`zona_bd = null`) para que Azure lo ubique donde
 haya capacidad.
 
-**Decisión final:** tras 13 horas sin capacidad, el grupo cambia a la suscripción de otro integrante
-(ver la sección "Cambio de suscripción" del README).
+**Decisión final:** tras 13 horas sin capacidad, el grupo cambió a la suscripción de otro integrante
+(sección "Cambio de suscripción" del README), cuyas regiones permitidas incluyen `chilecentral` (más
+cercana a Bolivia, con zonas para `B2s_v2`). Ahí tampoco había capacidad para Burstable, pero sí para
+**General Purpose** (`GP_Standard_D2ds_v5`, 2 vCores, 8 GB).
+
+**Costo de la alternativa:** General Purpose cuesta varias veces más por hora que `B1ms`. Se mitiga
+destruyendo la plataforma al final de cada sesión y se registra en el control de gasto (requisito 13).
+En cuanto haya capacidad Burstable se puede volver a `B_Standard_B1ms` cambiando `sku_bd`.
+
+Microsoft documenta que las ofertas de programa como Azure for Students tienen acceso limitado a
+regiones para PostgreSQL y que la salida es pedir cuota, algo que las suscripciones gratuitas no pueden
+hacer ([Resolve capacity errors](https://learn.microsoft.com/azure/postgresql/troubleshoot/how-to-resolve-capacity-errors)).
+
+---
+
+## L4. La solución ContainerInsights queda sin etiquetas
+
+**Qué pasó:** el agente de monitoreo de AKS crea por su cuenta la solución
+`ContainerInsights(log-clinica-produccion)` en el grupo de la plataforma, sin etiquetas. El control del
+workflow la detecta (run `49292607943`): es el único recurso sin etiquetas en el grupo de la plataforma y
+en el grupo `MC_*` de AKS.
+
+**Por qué no la bloquea la política:** la asignación de la política se crea al final del `apply`, después
+del clúster, justamente para que el agente pueda crear esa solución (si no, el clúster fallaría).
+
+**Alternativa:** documentada como excepción conocida. Mejora posible: crear la solución desde Terraform
+(`azurerm_log_analytics_solution`) con etiquetas antes del clúster.
