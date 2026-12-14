@@ -205,6 +205,7 @@ jobs:
           PUNTO=$(date -u -d "$T_PERDIDA - 60 seconds" +%FT%TZ)
           NUEVO="psql-clinica-${{ inputs.entorno }}-rest-$(date -u +%H%M)"
           echo "Punto de restauración: $PUNTO · servidor nuevo: $NUEVO"
+          set -x
           jq -n --argjson o "$(cat origen.json)" --arg punto "$PUNTO" '{
             location: ($o.location | ascii_downcase | gsub(" "; "")),
             tags: $o.tags,
@@ -215,10 +216,12 @@ jobs:
               pointInTimeUTC: $punto,
               network: { delegatedSubnetResourceId: $o.network.delegatedSubnetResourceId,
                          privateDnsZoneArmResourceId: $o.network.privateDnsZoneArmResourceId }
-            }}' > restaurar.json
+            }}' > restaurar.json || { echo "jq falló: $?"; jq 'keys' origen.json; exit 1; }
+          cat restaurar.json
           T_INICIO_REST=$(ahora)
           az rest --method put --body @restaurar.json \
-            --url "https://management.azure.com$(dirname "$(jq -r .id origen.json)")/$NUEVO?api-version=2024-08-01" -o none
+            --url "https://management.azure.com$(dirname "$(jq -r .id origen.json)")/$NUEVO?api-version=2024-08-01" -o json | head -c 1500
+          set +x
           for i in $(seq 1 80); do
             ESTADO=$(az postgres flexible-server show -g "$RG" -n "$NUEVO" --query state -o tsv 2>/dev/null)
             echo "$(date -u +%H:%M:%S) estado: ${ESTADO:-creando}"; [ "$ESTADO" = "Ready" ] && break; sleep 30
