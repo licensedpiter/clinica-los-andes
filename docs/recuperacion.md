@@ -55,4 +55,27 @@ servidor restaurado. Así el estado de Terraform coincide con lo desplegado y `t
 
 ## Resultado de la prueba
 
-*(Se completa con la salida del run de la prueba `restauracion`.)*
+Run `49305855946` del workflow `pruebas` (14/12/2026, Chile Central, con `trafico.sh` corriendo):
+
+| Momento (UTC) | Qué pasó |
+|---|---|
+| 14:14:55 | Estado previo: 110 citas |
+| **14:15:03** | **Pérdida simulada**: `DELETE FROM citas` (113 filas) |
+| 14:15:09 | Se pide la restauración al punto 14:14:03 en `psql-clinica-produccion-rest-1415` (con etiquetas, misma subred y DNS privado) |
+| 14:22:28 | Servidor restaurado listo (7 min): 93 citas, la última de 14:14:02 |
+| **14:23:00** | La API, reconectada al servidor restaurado, responde `/ready` |
+
+| Métrica | Resultado | Objetivo |
+|---|---|---|
+| **RTO** | **8 minutos** (pérdida → servicio con datos) | ≤ 60 min ✅ |
+| **RPO** | **1 minuto** (14:14:02 → 14:15:03) | ≤ 15 min ✅ |
+
+El RPO de 1 minuto es el margen que se eligió al restaurar (1 minuto antes de la pérdida, para no
+recuperar el borrado). PITR permite elegir cualquier segundo de los últimos 7 días, así que con la hora
+exacta del incidente el RPO puede bajar a segundos.
+
+Notas de la prueba:
+- El primer intento falló por un error del script (trataba como fatal el "no encontrado" mientras el
+  servidor se crea); quedaron dos servidores restaurados que la prueba borra al empezar.
+- Después de la prueba se aplica el camino B: `terraform apply` devuelve la API al servidor original y se
+  borra el servidor restaurado antes del `destroy`.
