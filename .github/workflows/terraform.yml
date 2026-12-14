@@ -117,6 +117,17 @@ jobs:
               --query "value[?resourceType=='virtualMachines' && contains(['Standard_B2s','Standard_B2s_v2','Standard_B2as_v2','Standard_D2s_v5','Standard_D2as_v5','Standard_D2s_v3'], name)].[locationInfo[0].location, name, join(',', locationInfo[0].zones), join(',', restrictions[].reasonCode)]" \
               -o tsv || true
           done
+      # Evidencia de la limitación L3: tamaños de PostgreSQL que Azure ofrece a esta suscripción
+      # en la región (si aparecen aquí y aun así falla la creación, el problema es de capacidad de Azure).
+      - name: PostgreSQL ofrecido en la región (diagnóstico L3)
+        if: inputs.accion == 'plan'
+        run: |
+          REGION=$(grep -E '^ubicacion' "$TFVARS" | cut -d'"' -f2)
+          echo "Región: $REGION"
+          az postgres flexible-server list-skus -l "$REGION" -o json |
+            jq -r '.. | objects | select((.name? // "" | tostring) | test("^Standard_B")) | "\(.name)  zonas=\((.supportedZones // []) | join(","))"' |
+            sort -u || true
+
       - name: Backend de estado (se crea si no existe)
         run: ../scripts/crear-backend.sh "$(grep -E '^ubicacion' "$TFVARS" | cut -d'"' -f2)" >> "$GITHUB_ENV"
 
