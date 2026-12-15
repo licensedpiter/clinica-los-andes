@@ -202,7 +202,7 @@ resource "azurerm_application_insights_workbook" "tablero" {
           queryType                = 0, resourceType = "microsoft.operationalinsights/workspaces"
           timeContextFromParameter = "Rango"
           query                    = "${local.kql_peticiones}\n| summarize peticiones = count(), errores = countif(error), p95_ms = round(percentile(ms, 95), 0)\n| extend disponibilidad_pct = round(100.0 * (peticiones - errores) / peticiones, 3), slo_pct = ${var.slo_disponibilidad_pct}\n| extend cumple_slo = iff(disponibilidad_pct >= slo_pct, 'Cumple el SLO', 'NO cumple el SLO')\n| project titulo = 'Disponibilidad (%)', disponibilidad_pct, cumple_slo, detalle = strcat(peticiones, ' peticiones · ', errores, ' errores · p95 ', p95_ms, ' ms')"
-          tileSettings             = {
+          tileSettings = {
             showBorder       = false
             titleContent     = { columnMatch = "titulo", formatter = 1 }
             leftContent      = { columnMatch = "disponibilidad_pct", formatter = 12, formatOptions = { palette = "auto" }, numberFormat = { unit = 0, options = { style = "decimal", maximumFractionDigits = 3 } } }
