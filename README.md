@@ -1,6 +1,6 @@
 # Plataforma de citas · Clínica Los Andes (AAS8501 · Caso B)
 
-"Todo este trabajo ha sido revisado, supervisado y realizado con IA"
+"Todo este trabajo ha sido revisado, supervisado y realizado con IA (Claude)"
 API de citas de la Clínica Los Andes desplegada en Azure con Terraform: AKS en dos zonas, PostgreSQL
 privado, secretos en Key Vault, monitoreo con alertas por correo y gobernanza de costos y etiquetas.
 
