@@ -8,7 +8,7 @@ on:
       prueba:
         description: "Qué probar"
         type: choice
-        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico, restauracion, diagnostico-monitoreo, cupo-identidad]
+        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico, restauracion, diagnostico-monitoreo, cupo-identidad, gasto]
         default: resiliencia
       minutos:
         description: "Duración del tráfico (solo para 'trafico' y 'alerta-errores')"
@@ -277,6 +277,27 @@ jobs:
           else
             echo "RESULTADO: NO se pudo crear (L1 sigue vigente)"
           fi
+
+      # ---------- Requisito 13: gasto real (solo lectura) ----------
+      - name: Gasto real por suscripción y servicio
+        if: inputs.prueba == 'gasto'
+        run: |
+          for SUBX in 8e8843ac-1f6a-450a-b6f0-49dd83c7057c "$(az account show --query id -o tsv)"; do
+            echo; echo "===== Suscripción $SUBX (1 al 31 de diciembre de 2026)"
+            cat > q.json <<'JSON'
+          {"type":"ActualCost","timeframe":"Custom","timePeriod":{"from":"2026-12-01T00:00:00Z","to":"2026-12-31T23:59:59Z"},
+           "dataset":{"granularity":"None","aggregation":{"total":{"name":"Cost","function":"Sum"}},
+           "grouping":[{"type":"Dimension","name":"ServiceName"}]}}
+          JSON
+            az rest --method post --body @q.json \
+              --url "https://management.azure.com/subscriptions/$SUBX/providers/Microsoft.CostManagement/query?api-version=2023-11-01" \
+              --query "{columnas:properties.columns[].name, filas:properties.rows}" -o json || echo "Sin acceso al costo de $SUBX"
+            sed -i 's/"granularity":"None"/"granularity":"Daily"/; s/"grouping":\[[^]]*\]/"grouping":[]/' q.json
+            echo "--- Por día"
+            az rest --method post --body @q.json \
+              --url "https://management.azure.com/subscriptions/$SUBX/providers/Microsoft.CostManagement/query?api-version=2023-11-01" \
+              --query "properties.rows" -o tsv || true
+          done
 
       # ---------- Tráfico de fondo (para llenar el tablero antes de la defensa) ----------
       - name: Tráfico de fondo
