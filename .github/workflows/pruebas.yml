@@ -329,7 +329,11 @@ jobs:
               jq -r --arg p "$2" '.Items[] | select(.type=="Consumption") | select((.productName + " " + .skuName + " " + .meterName) | test($p; "i")) | "\(.productName) | \(.skuName) | \(.meterName)\t\(.retailPrice) USD / \(.unitOfMeasure)\t\(.armRegionName)"' | sort -u | head -6
           }
           echo "== PostgreSQL Burstable B1ms";   explorar "Azure Database for PostgreSQL" "Burstable.*B1ms"
-          echo "== PostgreSQL almacenamiento";  explorar "Azure Database for PostgreSQL" "Storage.*(Data Stored|Storage Data)"
+          sleep 5; echo "== PostgreSQL almacenamiento"
+          curl -sG "https://prices.azure.com/api/retail/prices" --data-urlencode "\$filter=serviceName eq 'Azure Database for PostgreSQL' and armRegionName eq '$REG' and productName eq 'Az DB for PostgreSQL Flexible Server Storage'" |
+            jq -r '.Items[] | "\(.productName) | \(.skuName) | \(.meterName)\t\(.retailPrice) USD / \(.unitOfMeasure)"' | head -4
+          curl -sG "https://prices.azure.com/api/retail/prices" --data-urlencode "\$filter=serviceName eq 'Azure Database for PostgreSQL' and armRegionName eq '$REG' and contains(meterName,'Storage Data Stored')" |
+            jq -r '.Items[] | "\(.productName) | \(.skuName) | \(.meterName)\t\(.retailPrice) USD / \(.unitOfMeasure)"' | head -4
           echo "== Balanceador estándar";       explorar "Load Balancer" "Standard"
           echo "== Key Vault";                  explorar "Key Vault" "Standard.*Operations"
           echo "== Log Analytics";              explorar "Log Analytics" "Analytics Logs.*Ingestion|Data Ingestion"
