@@ -38,6 +38,14 @@ resource "azapi_resource" "tabla_api" {
   }
 }
 
+# La tabla tarda en estar disponible para las reglas de recolección: sin esta espera la regla
+# falla con "InvalidPayload: Data collection rule is invalid" (run del 15/12/2026).
+resource "time_sleep" "tabla_lista" {
+  count           = local.usar_fluent_bit ? 1 : 0
+  create_duration = "120s"
+  depends_on      = [azapi_resource.tabla_api]
+}
+
 resource "azurerm_monitor_data_collection_endpoint" "logs" {
   count                         = local.usar_fluent_bit ? 1 : 0
   name                          = "dce-${local.prefijo}"
@@ -88,7 +96,7 @@ resource "azurerm_monitor_data_collection_rule" "api" {
     transform_kql = "source | extend LogMessage = parse_json(log), PodName = tostring(kubernetes.pod_name), PodNamespace = tostring(kubernetes.namespace_name), ContainerName = tostring(kubernetes.container_name), NodeName = tostring(kubernetes.host) | project TimeGenerated, PodName, PodNamespace, ContainerName, NodeName, LogMessage"
   }
 
-  depends_on = [azapi_resource.tabla_api]
+  depends_on = [time_sleep.tabla_lista]
 }
 
 # El service principal solo puede ENVIAR datos a esta regla (mínimo privilegio).
