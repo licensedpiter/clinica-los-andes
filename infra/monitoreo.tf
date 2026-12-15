@@ -268,3 +268,27 @@ resource "azurerm_application_insights_workbook" "tablero" {
     ]
   })
 }
+
+# ---------- Registros de diagnóstico (recomendaciones de Defender for Cloud, requisito 9) ----------
+# Quién leyó o cambió secretos del Key Vault y qué cambios se hicieron en el clúster quedan en
+# Log Analytics (30 días, dentro del tope diario de 1 GB).
+resource "azurerm_monitor_diagnostic_setting" "keyvault" {
+  name                       = "diag-keyvault"
+  target_resource_id         = azurerm_key_vault.kv.id
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.la.id
+
+  enabled_log {
+    category = "AuditEvent"
+  }
+}
+
+resource "azurerm_monitor_diagnostic_setting" "aks" {
+  name                       = "diag-aks"
+  target_resource_id         = azurerm_kubernetes_cluster.aks.id
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.la.id
+
+  # Solo operaciones que modifican el clúster (sin get/list): bajo volumen y lo útil para auditoría.
+  enabled_log {
+    category = "kube-audit-admin"
+  }
+}

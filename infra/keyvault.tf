@@ -21,8 +21,9 @@ resource "azurerm_key_vault" "kv" {
   sku_name                   = "standard"
   rbac_authorization_enabled = true
   soft_delete_retention_days = 7
-  # La CMK de PostgreSQL exige protección contra purga (no se puede desactivar después).
-  purge_protection_enabled = var.cmk_habilitado
+  # Recomendación de Defender for Cloud (requisito 9): un secreto borrado por error o por un atacante
+  # se puede recuperar durante 7 días. También la exige la CMK de PostgreSQL. No se puede desactivar.
+  purge_protection_enabled = true
   tags                     = local.etiquetas
 
   # Firewall: todo cerrado salvo
