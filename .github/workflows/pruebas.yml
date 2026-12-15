@@ -8,7 +8,7 @@ on:
       prueba:
         description: "Qué probar"
         type: choice
-        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico, restauracion, diagnostico-monitoreo, cupo-identidad, gasto, accesos, precios, evidencias, defender, correo]
+        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico, restauracion, diagnostico-monitoreo, cupo-identidad, gasto, accesos, precios, evidencias, defender, correo, simulacro-nodo]
         default: resiliencia
       minutos:
         description: "Duración del tráfico (solo para 'trafico' y 'alerta-errores')"
@@ -431,6 +431,16 @@ jobs:
               --query "{estado:state, completado:completedTime}" -o table || echo "La prueba de notificación no se pudo crear (ver mensaje arriba)."
           done <<< "$RECEPTORES"
           az monitor action-group show -g "$RG" -n "$AG" --query "emailReceivers[].{nombre:name, estado:status}" -o table
+
+      # ---------- Ensayo de defensa: vaciar un nodo y dejarlo así (lo resuelve quien está de guardia) ----------
+      - name: Simulacro – nodo fuera de servicio
+        if: inputs.prueba == 'simulacro-nodo'
+        run: |
+          NODO=$(kubectl -n "$NS" get pods -l app=api-citas -o jsonpath='{.items[0].spec.nodeName}')
+          echo "== $(date +%H:%M:%S) Se vacía $NODO y queda sin programar (no se revierte solo)"
+          kubectl drain "$NODO" --ignore-daemonsets --delete-emptydir-data --timeout=300s
+          kubectl get nodes -L topology.kubernetes.io/zone
+          kubectl -n "$NS" get pods -o wide
 
       - name: Tráfico de fondo
         if: inputs.prueba == 'trafico'
