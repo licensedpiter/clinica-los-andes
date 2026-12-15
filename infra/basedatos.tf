@@ -43,7 +43,7 @@ resource "azurerm_postgresql_flexible_server" "bd" {
   auto_grow_enabled   = false
   zone                = var.zona_bd
 
-  # Respaldos automáticos.
+  # Respaldos automáticos: permiten restaurar la base a cualquier momento.
   backup_retention_days        = var.retencion_respaldos_dias
   geo_redundant_backup_enabled = false
 
