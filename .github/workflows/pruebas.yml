@@ -8,7 +8,7 @@ on:
       prueba:
         description: "Qué probar"
         type: choice
-        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico, restauracion, diagnostico-monitoreo, cupo-identidad, gasto, accesos, precios, evidencias, defender]
+        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico, restauracion, diagnostico-monitoreo, cupo-identidad, gasto, accesos, precios, evidencias, defender, correo]
         default: resiliencia
       minutos:
         description: "Duración del tráfico (solo para 'trafico' y 'alerta-errores')"
@@ -43,7 +43,7 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Conectar al clúster
-        if: inputs.prueba != 'gasto' && inputs.prueba != 'cupo-identidad' && inputs.prueba != 'accesos' && inputs.prueba != 'precios' && inputs.prueba != 'defender'
+        if: inputs.prueba != 'gasto' && inputs.prueba != 'cupo-identidad' && inputs.prueba != 'accesos' && inputs.prueba != 'precios' && inputs.prueba != 'defender' && inputs.prueba != 'correo'
         run: |
           az aks get-credentials -g "$RG" -n "$AKS" --overwrite-existing
           IP=$(kubectl -n "$NS" get service api-citas -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
@@ -399,6 +399,28 @@ jobs:
             | select(($id | contains("/resourcegroups/" + $rg + "/")) or ($id | contains("/resourcegroups/rg-tfstate/")) or ($id | test("^/subscriptions/[^/]+$")))
             | "\(.properties.metadata.severity // "-")\t\(.properties.displayName)\t\($id | split("/") | last)"' evaluaciones.json | sort -u | sort -t$'\t' -k1,1 | column -t -s$'\t' || true
           echo; echo "Total evaluadas: $(jq '.value | length' evaluaciones.json) · no cumplidas: $(jq '[.value[] | select(.properties.status.code=="Unhealthy")] | length' evaluaciones.json) · cumplidas: $(jq '[.value[] | select(.properties.status.code=="Healthy")] | length' evaluaciones.json)"
+
+      # ---------- Requisito 10: volver a enviar la confirmación del grupo de acciones y un correo de prueba ----------
+      - name: Reenviar confirmación y correo de prueba del grupo de acciones
+        if: inputs.prueba == 'correo'
+        run: |
+          AG=$(az monitor action-group list -g "$RG" --query "[0].name" -o tsv)
+          echo "Grupo de acciones: $AG"
+          az monitor action-group show -g "$RG" -n "$AG" --query "{habilitado:enabled, correos:emailReceivers[].{nombre:name, correo:emailAddress, estado:status}}" -o json \
+            | sed -E 's/"([^"@])[^"@]*@/"\1***@/'
+          RECEPTORES=$(az monitor action-group show -g "$RG" -n "$AG" --query "emailReceivers[].[name, emailAddress]" -o tsv)
+          while read -r NOMBRE CORREO; do
+            [ -z "$NOMBRE" ] && continue
+            echo "== Se quita y se vuelve a agregar $NOMBRE (Azure envía el correo de 'agregado al grupo de acciones')"
+            az monitor action-group update -g "$RG" -n "$AG" --remove-action "$NOMBRE" -o none
+            sleep 20
+            az monitor action-group update -g "$RG" -n "$AG" --add-action email "$NOMBRE" "$CORREO" usecommonalertschema -o none
+            echo "== Correo de prueba a $NOMBRE"
+            az monitor action-group test-notifications create -g "$RG" --action-group "$AG" \
+              -a email "$NOMBRE" "$CORREO" usecommonalertschema --alert-type budget \
+              --query "{estado:state, completado:completedTime}" -o table || echo "La prueba de notificación no se pudo crear (ver mensaje arriba)."
+          done <<< "$RECEPTORES"
+          az monitor action-group show -g "$RG" -n "$AG" --query "emailReceivers[].{nombre:name, estado:status}" -o table
 
       - name: Tráfico de fondo
         if: inputs.prueba == 'trafico'
