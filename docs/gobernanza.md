@@ -55,13 +55,14 @@ Monto: 30 USD por mes (el crédito total es de 100 USD para todo el proyecto).
 Cada integrante entra con su cuenta `@udivirtual.com.bo`. Roles a nivel de suscripción, definidos en
 `infra/base/base.tfvars` (variable `integrantes`).
 
-| Quién | Cuenta | Rol | Justificación |
+| Quién | Cuenta (object ID) | Rol en la suscripción del proyecto (`57cedcd8…`) | Justificación |
 |---|---|---|---|
-| Iesai Rojas | *(dueño de la suscripción)* | **Owner** | Único propietario: titular de Azure for Students; gestiona accesos y crédito |
-| *Integrante 2* | *correo* | **Contributor** | Crea y borra recursos de la plataforma; no puede dar accesos a otros |
-| *Integrante 3* | *correo* | **Contributor** | Ídem |
-| Docente | *correo* | **Reader** | Revisa sin poder cambiar nada |
-| `gh-clinica-los-andes` (GitHub Actions) | Service principal | Contributor + User Access Administrator + Resource Policy Contributor | Despliega con Terraform, asigna los roles que la plataforma necesita (AcrPull, Key Vault) y la política |
+| Axel Soto | azuregenerico UDI (`5503a7e4-…`) | **Owner** | Titular de la suscripción (Azure for Students); único propietario |
+| Iesai Rojas | azuregenerico UDI (`8860390d-…`) | **Contributor** (desde `infra/base/base.tfvars`) | Opera la plataforma; no puede dar accesos a otros |
+| `gh-clinica-los-andes` (GitHub Actions) | Service principal (`a7ed1139-…`) | Contributor + User Access Administrator + Resource Policy Contributor | Despliega con Terraform, asigna los roles que la plataforma necesita y la política |
+
+En la primera suscripción (`8e8843ac…`), Iesai Rojas es Owner como titular. El docente no usa Azure:
+revisa el repositorio en GitHub (colaborador) y la plataforma en la defensa.
 
 **Riesgo pendiente:** *User Access Administrator* permite al service principal asignar cualquier rol.
 Lo correcto sería *Role Based Access Control Administrator* con una condición que solo permita asignar
