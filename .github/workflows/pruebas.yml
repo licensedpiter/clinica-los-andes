@@ -307,7 +307,7 @@ jobs:
         run: |
           for SUBX in 8e8843ac-1f6a-450a-b6f0-49dd83c7057c "$(az account show --query id -o tsv)"; do
             echo; echo "===== Suscripción ${SUBX:0:8}…"
-            az role assignment list --scope "/subscriptions/$SUBX" --include-classic-administrators \
+            az role assignment list --scope "/subscriptions/$SUBX" \
               --query "[].{rol:roleDefinitionName, tipo:principalType, nombre:principalName, objectId:principalId}" -o table || true
           done
           for u in azuregenerico-33@udivirtual.com.bo azuregenerico-34@udivirtual.com.bo; do
