@@ -332,8 +332,8 @@ jobs:
           sleep 5; echo "== PostgreSQL almacenamiento"
           curl -sG "https://prices.azure.com/api/retail/prices" --data-urlencode "\$filter=serviceName eq 'Azure Database for PostgreSQL' and armRegionName eq '$REG' and productName eq 'Az DB for PostgreSQL Flexible Server Storage'" |
             jq -r '.Items[] | "\(.productName) | \(.skuName) | \(.meterName)\t\(.retailPrice) USD / \(.unitOfMeasure)"' | head -4
-          curl -sG "https://prices.azure.com/api/retail/prices" --data-urlencode "\$filter=serviceName eq 'Azure Database for PostgreSQL' and armRegionName eq '$REG' and contains(meterName,'Storage Data Stored')" |
-            jq -r '.Items[] | "\(.productName) | \(.skuName) | \(.meterName)\t\(.retailPrice) USD / \(.unitOfMeasure)"' | head -4
+          curl -sG "https://prices.azure.com/api/retail/prices" --data-urlencode "\$filter=serviceName eq 'Azure Database for PostgreSQL' and armRegionName eq '$REG' and contains(meterName,'Data Stored')" |
+            jq -r '.Items[] | "\(.productName) | \(.skuName) | \(.meterName)\t\(.retailPrice) USD / \(.unitOfMeasure)"' | grep -v HorizonDB | head -20
           echo "== Balanceador estándar";       explorar "Load Balancer" "Standard"
           echo "== Key Vault";                  explorar "Key Vault" "Standard.*Operations"
           echo "== Log Analytics";              explorar "Log Analytics" "Analytics Logs.*Ingestion|Data Ingestion"
