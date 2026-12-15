@@ -8,7 +8,7 @@ on:
       prueba:
         description: "Qué probar"
         type: choice
-        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico, restauracion, diagnostico-monitoreo, cupo-identidad, gasto, accesos, precios]
+        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico, restauracion, diagnostico-monitoreo, cupo-identidad, gasto, accesos, precios, evidencias, defender]
         default: resiliencia
       minutos:
         description: "Duración del tráfico (solo para 'trafico' y 'alerta-errores')"
@@ -43,7 +43,7 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Conectar al clúster
-        if: inputs.prueba != 'gasto' && inputs.prueba != 'cupo-identidad' && inputs.prueba != 'accesos' && inputs.prueba != 'precios'
+        if: inputs.prueba != 'gasto' && inputs.prueba != 'cupo-identidad' && inputs.prueba != 'accesos' && inputs.prueba != 'precios' && inputs.prueba != 'defender'
         run: |
           az aks get-credentials -g "$RG" -n "$AKS" --overwrite-existing
           IP=$(kubectl -n "$NS" get service api-citas -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
@@ -339,6 +339,63 @@ jobs:
           echo "== Log Analytics";              explorar "Log Analytics" "Analytics Logs.*Ingestion|Data Ingestion"
 
       # ---------- Tráfico de fondo (para llenar el tablero antes de la defensa) ----------
+      # ---------- Evidencias de configuración (requisitos 2, 3, 4, 5 y 13) ----------
+      - name: Evidencias de red, registro, base de datos, secretos y presupuesto
+        if: inputs.prueba == 'evidencias'
+        run: |
+          SUB=$(az account show --query id -o tsv)
+          VNET=$(az network vnet list -g "$RG" --query "[0].name" -o tsv)
+          ACR=$(az acr list -g "$RG" --query "[0].name" -o tsv)
+          KV=$(az keyvault list -g "$RG" --query "[0].name" -o tsv)
+          PG=$(az postgres flexible-server list -g "$RG" --query "[0].name" -o tsv)
+          echo "== Requisito 2: subredes de $VNET"
+          az network vnet subnet list -g "$RG" --vnet-name "$VNET" \
+            --query "[].{subred:name, rango:addressPrefix, nsg:networkSecurityGroup.id, delegacion:delegations[0].serviceName}" -o table | sed 's#/subscriptions/.*/networkSecurityGroups/##'
+          for NSG in $(az network nsg list -g "$RG" --query "[].name" -o tsv); do
+            echo; echo "== Requisito 2: reglas del NSG $NSG"
+            az network nsg rule list -g "$RG" --nsg-name "$NSG" \
+              --query "sort_by([], &priority)[].{prioridad:priority, nombre:name, acceso:access, origen:sourceAddressPrefix, puerto:destinationPortRange}" -o table
+          done
+          echo; echo "== Requisito 3: usuario administrador del registro $ACR"
+          az acr show -n "$ACR" --query "{registro:name, sku:sku.name, adminUserEnabled:adminUserEnabled, accesoPublico:publicNetworkAccess}" -o table
+          echo; echo "== Requisito 4: resolución del servidor desde Internet (runner de GitHub)"
+          FQDN=$(az postgres flexible-server show -g "$RG" -n "$PG" --query fullyQualifiedDomainName -o tsv)
+          nslookup "$FQDN" || true
+          az postgres flexible-server show -g "$RG" -n "$PG" --query "{servidor:name, accesoPublico:network.publicNetworkAccess, subred:network.delegatedSubnetResourceId}" -o table | sed 's#/subscriptions/.*/subnets/#subred: #'
+          echo; echo "== Requisito 5: secretos en $KV (solo nombres)"
+          az keyvault secret list --vault-name "$KV" --query "[].{secreto:name, activo:attributes.enabled}" -o table
+          echo; echo "== Requisito 5: roles sobre el Key Vault"
+          az role assignment list --scope "$(az keyvault show -n "$KV" --query id -o tsv)" \
+            --query "[].{rol:roleDefinitionName, principal:principalId, tipo:principalType}" -o table
+          echo; echo "== Requisito 5: SecretProviderClass en el clúster"
+          kubectl -n "$NS" get secretproviderclass -o yaml | grep -vE "tenantId|clientID|resourceVersion|uid:|creationTimestamp|generation:|managedFields" | sed -n 1,60p
+          echo; echo "== Requisito 5: el pod lee la contraseña como archivo, no como variable"
+          kubectl -n "$NS" get deployment api-citas -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}{"\n"}{end}'
+          kubectl -n "$NS" get deployment api-citas -o jsonpath='{.spec.template.spec.containers[0].volumeMounts}'; echo
+          echo; echo "== Requisito 13: presupuestos de la suscripción"
+          az rest --method get --url "https://management.azure.com/subscriptions/$SUB/providers/Microsoft.Consumption/budgets?api-version=2023-05-01" \
+            --query "value[].{nombre:name, monto:properties.amount, periodo:properties.timeGrain, gastoActual:properties.currentSpend.amount, avisos:join(',', keys(properties.notifications))}" -o table || true
+
+      # ---------- Requisito 9: recomendaciones de Microsoft Defender for Cloud ----------
+      - name: Recomendaciones de Defender for Cloud
+        if: inputs.prueba == 'defender'
+        run: |
+          SUB=$(az account show --query id -o tsv)
+          [ "$(az provider show -n Microsoft.Security --query registrationState -o tsv)" = "Registered" ] || az provider register -n Microsoft.Security --wait
+          echo "== Planes de Defender (Free = postura básica sin costo)"
+          az security pricing list --query "value[].{plan:name, nivel:pricingTier}" -o table 2>/dev/null | head -20 || true
+          echo; echo "== Puntuación de seguridad"
+          az rest --method get --url "https://management.azure.com/subscriptions/$SUB/providers/Microsoft.Security/secureScores?api-version=2020-01-01" \
+            --query "value[].{nombre:name, actual:properties.score.current, maximo:properties.score.max, porcentaje:properties.score.percentage}" -o table || true
+          echo; echo "== Recomendaciones no cumplidas en $RG y rg-tfstate"
+          az rest --method get --url "https://management.azure.com/subscriptions/$SUB/providers/Microsoft.Security/assessments?api-version=2021-06-01" > evaluaciones.json
+          jq -r --arg rg "$(echo "$RG" | tr A-Z a-z)" '.value[]
+            | select(.properties.status.code=="Unhealthy")
+            | (.properties.resourceDetails.Id // .properties.resourceDetails.id // "" | ascii_downcase) as $id
+            | select(($id | contains("/resourcegroups/" + $rg + "/")) or ($id | contains("/resourcegroups/rg-tfstate/")) or ($id | test("^/subscriptions/[^/]+$")))
+            | "\(.properties.metadata.severity // "-")\t\(.properties.displayName)\t\($id | split("/") | last)"' evaluaciones.json | sort -u | sort -t$'\t' -k1,1 | column -t -s$'\t' || true
+          echo; echo "Total evaluadas: $(jq '.value | length' evaluaciones.json) · no cumplidas: $(jq '[.value[] | select(.properties.status.code=="Unhealthy")] | length' evaluaciones.json) · cumplidas: $(jq '[.value[] | select(.properties.status.code=="Healthy")] | length' evaluaciones.json)"
+
       - name: Tráfico de fondo
         if: inputs.prueba == 'trafico'
         run: |

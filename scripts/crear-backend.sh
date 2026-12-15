@@ -11,7 +11,7 @@ TAGS=(centro_costo=clinica-los-andes entorno=compartido propietario=grupo-aas850
 
 # En una suscripción nueva los proveedores no están registrados (error SubscriptionNotFound).
 for ns in Microsoft.Storage Microsoft.ContainerService Microsoft.DBforPostgreSQL Microsoft.KeyVault \
-          Microsoft.OperationalInsights Microsoft.OperationsManagement Microsoft.Insights Microsoft.ContainerRegistry; do
+          Microsoft.OperationalInsights Microsoft.OperationsManagement Microsoft.Insights Microsoft.ContainerRegistry Microsoft.Security; do
   [ "$(az provider show -n "$ns" --query registrationState -o tsv 2>/dev/null)" = "Registered" ] || \
     az provider register -n "$ns" --wait -o none >&2
 done
