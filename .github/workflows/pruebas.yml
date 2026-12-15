@@ -283,21 +283,22 @@ jobs:
       - name: Gasto real por suscripción y servicio
         if: inputs.prueba == 'gasto'
         run: |
+          consulta() {  # la API de costos limita consultas por minuto (429): se reintenta
+            for i in 1 2 3 4; do
+              az rest --method post --body @q.json --url "https://management.azure.com/subscriptions/$SUBX/providers/Microsoft.CostManagement/query?api-version=2023-11-01" "$@" && return 0
+              sleep 40
+            done; echo "Sin datos de costo para $SUBX"; }
           for SUBX in 8e8843ac-1f6a-450a-b6f0-49dd83c7057c "$(az account show --query id -o tsv)"; do
-            echo; echo "===== Suscripción $SUBX (1 al 31 de diciembre de 2026)"
+            echo; echo "===== Suscripción ${SUBX:0:8}… (diciembre de 2026, costo real en USD)"
             cat > q.json <<'JSON'
           {"type":"ActualCost","timeframe":"Custom","timePeriod":{"from":"2026-12-01T00:00:00Z","to":"2026-12-31T23:59:59Z"},
            "dataset":{"granularity":"None","aggregation":{"total":{"name":"Cost","function":"Sum"}},
            "grouping":[{"type":"Dimension","name":"ServiceName"}]}}
           JSON
-            az rest --method post --body @q.json \
-              --url "https://management.azure.com/subscriptions/$SUBX/providers/Microsoft.CostManagement/query?api-version=2023-11-01" \
-              --query "{columnas:properties.columns[].name, filas:properties.rows}" -o json || echo "Sin acceso al costo de $SUBX"
+            consulta --query "properties.rows" -o tsv
             sed -i 's/"granularity":"None"/"granularity":"Daily"/; s/"grouping":\[[^]]*\]/"grouping":[]/' q.json
             echo "--- Por día"
-            az rest --method post --body @q.json \
-              --url "https://management.azure.com/subscriptions/$SUBX/providers/Microsoft.CostManagement/query?api-version=2023-11-01" \
-              --query "properties.rows" -o tsv || true
+            sleep 20; consulta --query "properties.rows" -o tsv
           done
 
       # ---------- Tráfico de fondo (para llenar el tablero antes de la defensa) ----------
