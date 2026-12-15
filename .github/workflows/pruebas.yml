@@ -8,7 +8,7 @@ on:
       prueba:
         description: "Qué probar"
         type: choice
-        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico, restauracion, diagnostico-monitoreo, cupo-identidad, gasto]
+        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico, restauracion, diagnostico-monitoreo, cupo-identidad, gasto, accesos]
         default: resiliencia
       minutos:
         description: "Duración del tráfico (solo para 'trafico' y 'alerta-errores')"
@@ -43,7 +43,7 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Conectar al clúster
-        if: inputs.prueba != 'gasto' && inputs.prueba != 'cupo-identidad'
+        if: inputs.prueba != 'gasto' && inputs.prueba != 'cupo-identidad' && inputs.prueba != 'accesos'
         run: |
           az aks get-credentials -g "$RG" -n "$AKS" --overwrite-existing
           IP=$(kubectl -n "$NS" get service api-citas -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
@@ -299,6 +299,19 @@ jobs:
             sed -i 's/"granularity":"None"/"granularity":"Daily"/; s/"grouping":\[[^]]*\]/"grouping":[]/' q.json
             echo "--- Por día"
             sleep 20; consulta --query "properties.rows" -o tsv
+          done
+
+      # ---------- Requisito 6: quién tiene qué rol en cada suscripción (solo lectura) ----------
+      - name: Asignaciones de roles por suscripción
+        if: inputs.prueba == 'accesos'
+        run: |
+          for SUBX in 8e8843ac-1f6a-450a-b6f0-49dd83c7057c "$(az account show --query id -o tsv)"; do
+            echo; echo "===== Suscripción ${SUBX:0:8}…"
+            az role assignment list --scope "/subscriptions/$SUBX" --include-classic-administrators \
+              --query "[].{rol:roleDefinitionName, tipo:principalType, nombre:principalName, objectId:principalId}" -o table || true
+          done
+          for u in azuregenerico-33@udivirtual.com.bo azuregenerico-34@udivirtual.com.bo; do
+            az ad user show --id "$u" --query "{cuenta:userPrincipalName, objectId:id}" -o tsv 2>/dev/null || echo "$u: sin permiso para leer el directorio"
           done
 
       # ---------- Tráfico de fondo (para llenar el tablero antes de la defensa) ----------
