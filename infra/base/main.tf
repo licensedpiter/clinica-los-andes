@@ -107,15 +107,3 @@ output "asignaciones" {
 output "politica_etiquetas_id" {
   value = azurerm_policy_definition.etiquetas.id
 }
-
-# ---------- Requisito 9: postura de seguridad (Defender for Cloud, nivel gratuito) ----------
-# Las recomendaciones de Defender for Cloud salen de la iniciativa "Microsoft cloud security
-# benchmark" asignada a la suscripción. En una suscripción nueva no siempre existe hasta que alguien
-# abre Defender en el portal; se asigna aquí para que sea reproducible. Solo audita (no bloquea ni cuesta).
-resource "azurerm_subscription_policy_assignment" "mcsb" {
-  name                 = "SecurityCenterBuiltIn"
-  display_name         = "ASC Default (Microsoft cloud security benchmark)"
-  subscription_id      = data.azurerm_subscription.actual.id
-  policy_definition_id = "/providers/Microsoft.Authorization/policySetDefinitions/1f3afdf9-d0c9-4c3d-847f-89da613e70a8"
-  enforce              = true
-}
