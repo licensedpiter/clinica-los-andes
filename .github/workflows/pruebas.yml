@@ -362,7 +362,11 @@ jobs:
           FQDN=$(az postgres flexible-server show -g "$RG" -n "$PG" --query fullyQualifiedDomainName -o tsv)
           nslookup "$FQDN" || true
           az postgres flexible-server show -g "$RG" -n "$PG" --query "{servidor:name, accesoPublico:network.publicNetworkAccess, subred:network.delegatedSubnetResourceId}" -o table | sed 's#/subscriptions/.*/subnets/#subred: #'
-          echo; echo "== Requisito 5: secretos en $KV (solo nombres)"
+          MIIP=$(curl -fsS https://api.ipify.org)
+          az keyvault network-rule add -n "$KV" --ip-address "$MIIP" -o none
+          trap 'az keyvault network-rule remove -n "$KV" --ip-address "$MIIP/32" -o none || true' EXIT
+          sleep 30   # la regla del firewall tarda en aplicarse
+          echo; echo "== Requisito 5: secretos en $KV (solo nombres; IP del runner permitida solo durante este paso)"
           az keyvault secret list --vault-name "$KV" --query "[].{secreto:name, activo:attributes.enabled}" -o table
           echo; echo "== Requisito 5: roles sobre el Key Vault"
           az role assignment list --scope "$(az keyvault show -n "$KV" --query id -o tsv)" \
