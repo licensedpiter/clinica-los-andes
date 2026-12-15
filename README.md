@@ -111,6 +111,12 @@ Con la plataforma desplegada. Cada prueba corre `trafico.sh` de fondo y muestra 
 | `trafico` | — | Tráfico de fondo durante N minutos (antes de la defensa: al menos 60) |
 | `diagnostico-monitoreo` | — | Estado de Fluent Bit y del agente de monitoreo |
 | `cupo-identidad` | — | Comprueba si el directorio ya permite crear identidades administradas (L1) |
+| `evidencias` | 2, 3, 4, 5, 13 | Subredes y reglas de NSG, `adminUserEnabled` del ACR, DNS de la base desde Internet, secretos (solo nombres) y roles del Key Vault, SecretProviderClass y presupuesto |
+| `defender` | 9 | Recomendaciones de Defender for Cloud (iniciativa ASC Default) en el grupo de recursos; pide un escaneo nuevo |
+| `correo` | 10 | Vuelve a agregar los correos al grupo de acciones (Azure reenvía el aviso de suscripción); el correo de prueba no funciona en suscripciones gratuitas (L6) |
+| `gasto` | 13 | Gasto real por suscripción y servicio (Cost Management) |
+| `accesos` | 6 | Asignaciones de roles por suscripción |
+| `precios` | 13, 14 | Precios de lista en la región (Azure Retail Prices API) |
 
 ## Opción B: desde una computadora (prueba de reproducibilidad)
 

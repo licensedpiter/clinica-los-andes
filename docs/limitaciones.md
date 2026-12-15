@@ -235,3 +235,14 @@ personales no cambian.
 - Alertas: `alerta-pods` (métrica) se disparó durante el despliegue y se resolvió sola; `alerta-errores`
   (logs) se disparó a las 16:13 UTC, unos 5 minutos después de inyectar `ERROR_RATE=0.3`
   (run `49329932370`). Los correos llegan al grupo de acciones.
+
+## L6. El correo de prueba del grupo de acciones no está disponible
+
+**Qué pasó:** para comprobar que el correo de alertas llega, se intentó enviar una notificación de prueba
+del grupo de acciones (`az monitor action-group test-notifications create`). Azure la rechazó:
+`(Conflict) Free subscription not supported` (run 49503933646, 15/12/2026).
+
+**Alternativa aplicada:** la prueba `correo` quita y vuelve a agregar el receptor (Azure reenvía el aviso
+de "agregado al grupo de acciones") y el correo se comprobó con una alerta real: la prueba
+`alerta-errores` (run 49503552001) disparó la alerta a las 09:09:53 UTC y el aviso de resolución llegó a
+las 09:45:52 UTC.
