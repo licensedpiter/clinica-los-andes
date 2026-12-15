@@ -60,7 +60,6 @@ resource "azurerm_postgresql_flexible_server" "bd" {
     active_directory_auth_enabled = false
   }
 
-  # Claude generó esta parte...
   # ---- Cifrado con clave propia (CMK). Desactivado por la limitación L1 ----
   # Azure exige una identidad administrada asignada por el usuario para leer la clave,
   # y el directorio de la UDI no tiene cupo para crearla. Ver docs/limitaciones.md.
