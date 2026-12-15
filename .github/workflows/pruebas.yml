@@ -402,6 +402,10 @@ jobs:
           az policy state list -g "$RG" --filter "policyAssignmentName eq 'SecurityCenterBuiltIn' and complianceState eq 'NonCompliant'" \
             --query "[].[policyDefinitionReferenceId, resourceId]" -o tsv 2>/dev/null \
             | awk -F'\t' '{n=split($2,a,"/"); print $1"\t"a[n]}' | sort -u | column -t -s$'\t' || true
+          echo "== Detalle de los registros de diagnóstico de AKS"
+          az policy state list -g "$RG" --filter "policyAssignmentName eq 'SecurityCenterBuiltIn' and policyDefinitionReferenceId eq 'diagnosticslogsinkubernetesmonitoring'" \
+            --query "[].{estado:complianceState, evaluado:timestamp, recurso:resourceId}" -o table 2>/dev/null | sed 's#/subscriptions/.*/managedClusters/##' || true
+          az monitor diagnostic-settings list --resource "$(az aks show -g "$RG" -n "$AKS" --query id -o tsv)" --query "[].{nombre:name, logs:logs[?enabled].category}" -o json || true
           echo "Resumen: $(az policy state summarize -g "$RG" --filter "policyAssignmentName eq 'SecurityCenterBuiltIn'" --query "value[0].results.{recursos_no_cumplen:nonCompliantResources, reglas_no_cumplen:nonCompliantPolicies}" -o json 2>/dev/null | tr -d '\n ')"
           echo "Se pide un escaneo nuevo (tarda unos 30 min en reflejarse)"; az policy state trigger-scan -g "$RG" --no-wait || true
           echo; echo "Total evaluadas: $(jq '.value | length' evaluaciones.json) · no cumplidas: $(jq '[.value[] | select(.properties.status.code=="Unhealthy")] | length' evaluaciones.json) · cumplidas: $(jq '[.value[] | select(.properties.status.code=="Healthy")] | length' evaluaciones.json)"
