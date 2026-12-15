@@ -43,6 +43,7 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Conectar al clúster
+        if: inputs.prueba != 'gasto' && inputs.prueba != 'cupo-identidad'
         run: |
           az aks get-credentials -g "$RG" -n "$AKS" --overwrite-existing
           IP=$(kubectl -n "$NS" get service api-citas -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
