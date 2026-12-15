@@ -398,6 +398,12 @@ jobs:
             | (.properties.resourceDetails.Id // .properties.resourceDetails.id // "" | ascii_downcase) as $id
             | select(($id | contains("/resourcegroups/" + $rg + "/")) or ($id | contains("/resourcegroups/rg-tfstate/")) or ($id | test("^/subscriptions/[^/]+$")))
             | "\(.properties.metadata.severity // "-")\t\(.properties.displayName)\t\($id | split("/") | last)"' evaluaciones.json | sort -u | sort -t$'\t' -k1,1 | column -t -s$'\t' || true
+          echo; echo "== Cumplimiento de la iniciativa de Defender (ASC Default / Microsoft cloud security benchmark) en $RG"
+          az policy state list -g "$RG" --filter "policyAssignmentName eq 'SecurityCenterBuiltIn' and complianceState eq 'NonCompliant'" \
+            --query "[].[policyDefinitionReferenceId, resourceId]" -o tsv 2>/dev/null \
+            | awk -F'\t' '{n=split($2,a,"/"); print $1"\t"a[n]}' | sort -u | column -t -s$'\t' || true
+          echo "Resumen: $(az policy state summarize -g "$RG" --filter "policyAssignmentName eq 'SecurityCenterBuiltIn'" --query "value[0].results.{recursos_no_cumplen:nonCompliantResources, reglas_no_cumplen:nonCompliantPolicies}" -o json 2>/dev/null | tr -d '\n ')"
+          echo "Se pide un escaneo nuevo (tarda unos 30 min en reflejarse)"; az policy state trigger-scan -g "$RG" --no-wait || true
           echo; echo "Total evaluadas: $(jq '.value | length' evaluaciones.json) · no cumplidas: $(jq '[.value[] | select(.properties.status.code=="Unhealthy")] | length' evaluaciones.json) · cumplidas: $(jq '[.value[] | select(.properties.status.code=="Healthy")] | length' evaluaciones.json)"
 
       # ---------- Requisito 10: volver a enviar la confirmación del grupo de acciones y un correo de prueba ----------
