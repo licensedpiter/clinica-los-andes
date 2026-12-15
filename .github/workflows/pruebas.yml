@@ -8,7 +8,7 @@ on:
       prueba:
         description: "Qué probar"
         type: choice
-        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico, restauracion, diagnostico-monitoreo, cupo-identidad, gasto, accesos]
+        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico, restauracion, diagnostico-monitoreo, cupo-identidad, gasto, accesos, precios]
         default: resiliencia
       minutos:
         description: "Duración del tráfico (solo para 'trafico' y 'alerta-errores')"
@@ -43,7 +43,7 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Conectar al clúster
-        if: inputs.prueba != 'gasto' && inputs.prueba != 'cupo-identidad' && inputs.prueba != 'accesos'
+        if: inputs.prueba != 'gasto' && inputs.prueba != 'cupo-identidad' && inputs.prueba != 'accesos' && inputs.prueba != 'precios'
         run: |
           az aks get-credentials -g "$RG" -n "$AKS" --overwrite-existing
           IP=$(kubectl -n "$NS" get service api-citas -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
@@ -313,6 +313,30 @@ jobs:
           for u in azuregenerico-33@udivirtual.com.bo azuregenerico-34@udivirtual.com.bo; do
             az ad user show --id "$u" --query "{cuenta:userPrincipalName, objectId:id}" -o tsv 2>/dev/null || echo "$u: sin permiso para leer el directorio"
           done
+
+      # ---------- Requisitos 13 y 14: precios de lista (Azure Retail Prices API, pública) ----------
+      - name: Precios de lista en la región
+        if: inputs.prueba == 'precios'
+        run: |
+          REG=chilecentral
+          precio() {  # $1 = descripción, $2 = filtro OData
+            curl -sG "https://prices.azure.com/api/retail/prices" --data-urlencode "\$filter=$2" |
+              jq -r --arg d "$1" '.Items[] | select(.type=="Consumption") | "\($d)\t\(.productName) | \(.skuName) | \(.meterName)\t\(.retailPrice) USD / \(.unitOfMeasure)\t\(.effectiveStartDate[0:10])"' | head -4
+          }
+          echo "Fecha de consulta: $(date -u +%F) · región: $REG · fuente: https://prices.azure.com/api/retail/prices"
+          precio "Nodo AKS B2s_v2" "serviceName eq 'Virtual Machines' and armRegionName eq '$REG' and armSkuName eq 'Standard_B2s_v2' and priceType eq 'Consumption' and contains(productName,'Windows') eq false and contains(skuName,'Spot') eq false and contains(skuName,'Low') eq false"
+          precio "Disco SO P4" "serviceName eq 'Storage' and armRegionName eq '$REG' and skuName eq 'P4 LRS' and meterName eq 'P4 LRS Disk'"
+          precio "PostgreSQL GP Ddsv5 (por vCore)" "serviceName eq 'Azure Database for PostgreSQL' and armRegionName eq '$REG' and contains(productName,'Flexible Server General Purpose Ddsv5') and meterName eq 'vCore'"
+          precio "PostgreSQL Burstable B1ms" "serviceName eq 'Azure Database for PostgreSQL' and armRegionName eq '$REG' and contains(productName,'Burstable') and skuName eq 'B1ms'"
+          precio "PostgreSQL almacenamiento" "serviceName eq 'Azure Database for PostgreSQL' and armRegionName eq '$REG' and productName eq 'Az DB for PostgreSQL Flexible Server Storage'"
+          precio "Balanceador estándar" "serviceName eq 'Load Balancer' and armRegionName eq '$REG' and skuName eq 'Standard'"
+          precio "IP pública estándar" "serviceName eq 'Virtual Network' and armRegionName eq '$REG' and productName eq 'IP Addresses' and skuName eq 'Standard' and meterName eq 'Standard IPv4 Static Public IP'"
+          precio "ACR Basic" "serviceName eq 'Container Registry' and armRegionName eq '$REG' and skuName eq 'Basic' and meterName eq 'Basic Registry Unit'"
+          precio "Key Vault (operaciones)" "serviceName eq 'Key Vault' and armRegionName eq '$REG' and skuName eq 'Standard' and meterName eq 'Operations'"
+          precio "Log Analytics (ingesta)" "serviceName eq 'Log Analytics' and armRegionName eq '$REG' and contains(meterName,'Data Ingestion') and skuName eq 'Analytics Logs'"
+          precio "WAF: Application Gateway WAF v2" "serviceName eq 'Application Gateway' and armRegionName eq '$REG' and productName eq 'Application Gateway WAF v2'"
+          precio "VPN Gateway VpnGw1AZ" "serviceName eq 'VPN Gateway' and armRegionName eq '$REG' and skuName eq 'VpnGw1AZ'"
+          precio "VPN Gateway VpnGw1" "serviceName eq 'VPN Gateway' and armRegionName eq '$REG' and skuName eq 'VpnGw1'"
 
       # ---------- Tráfico de fondo (para llenar el tablero antes de la defensa) ----------
       - name: Tráfico de fondo
