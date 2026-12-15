@@ -324,19 +324,15 @@ jobs:
               jq -r --arg d "$1" '.Items[] | select(.type=="Consumption") | "\($d)\t\(.productName) | \(.skuName) | \(.meterName)\t\(.retailPrice) USD / \(.unitOfMeasure)\t\(.effectiveStartDate[0:10])"' | head -4
           }
           echo "Fecha de consulta: $(date -u +%F) · región: $REG · fuente: https://prices.azure.com/api/retail/prices"
-          precio "Nodo AKS B2s_v2" "serviceName eq 'Virtual Machines' and armRegionName eq '$REG' and armSkuName eq 'Standard_B2s_v2' and priceType eq 'Consumption' and contains(productName,'Windows') eq false and contains(skuName,'Spot') eq false and contains(skuName,'Low') eq false"
-          precio "Disco SO P4" "serviceName eq 'Storage' and armRegionName eq '$REG' and skuName eq 'P4 LRS' and meterName eq 'P4 LRS Disk'"
-          precio "PostgreSQL GP Ddsv5 (por vCore)" "serviceName eq 'Azure Database for PostgreSQL' and armRegionName eq '$REG' and contains(productName,'Flexible Server General Purpose Ddsv5') and meterName eq 'vCore'"
-          precio "PostgreSQL Burstable B1ms" "serviceName eq 'Azure Database for PostgreSQL' and armRegionName eq '$REG' and contains(productName,'Burstable') and skuName eq 'B1ms'"
-          precio "PostgreSQL almacenamiento" "serviceName eq 'Azure Database for PostgreSQL' and armRegionName eq '$REG' and productName eq 'Az DB for PostgreSQL Flexible Server Storage'"
-          precio "Balanceador estándar" "serviceName eq 'Load Balancer' and armRegionName eq '$REG' and skuName eq 'Standard'"
-          precio "IP pública estándar" "serviceName eq 'Virtual Network' and armRegionName eq '$REG' and productName eq 'IP Addresses' and skuName eq 'Standard' and meterName eq 'Standard IPv4 Static Public IP'"
-          precio "ACR Basic" "serviceName eq 'Container Registry' and armRegionName eq '$REG' and skuName eq 'Basic' and meterName eq 'Basic Registry Unit'"
-          precio "Key Vault (operaciones)" "serviceName eq 'Key Vault' and armRegionName eq '$REG' and skuName eq 'Standard' and meterName eq 'Operations'"
-          precio "Log Analytics (ingesta)" "serviceName eq 'Log Analytics' and armRegionName eq '$REG' and contains(meterName,'Data Ingestion') and skuName eq 'Analytics Logs'"
-          precio "WAF: Application Gateway WAF v2" "serviceName eq 'Application Gateway' and armRegionName eq '$REG' and productName eq 'Application Gateway WAF v2'"
-          precio "VPN Gateway VpnGw1AZ" "serviceName eq 'VPN Gateway' and armRegionName eq '$REG' and skuName eq 'VpnGw1AZ'"
-          precio "VPN Gateway VpnGw1" "serviceName eq 'VPN Gateway' and armRegionName eq '$REG' and skuName eq 'VpnGw1'"
+          explorar() {  # $1 = servicio, $2 = patrón de producto/medidor
+            curl -sG "https://prices.azure.com/api/retail/prices" --data-urlencode "\$filter=serviceName eq '$1' and (armRegionName eq '$REG' or armRegionName eq 'Global' or armRegionName eq '')" |
+              jq -r --arg p "$2" '.Items[] | select(.type=="Consumption") | select((.productName + " " + .skuName + " " + .meterName) | test($p; "i")) | "\(.productName) | \(.skuName) | \(.meterName)\t\(.retailPrice) USD / \(.unitOfMeasure)\t\(.armRegionName)"' | sort -u | head -6
+          }
+          echo "== PostgreSQL Burstable B1ms";   explorar "Azure Database for PostgreSQL" "Burstable.*B1ms"
+          echo "== PostgreSQL almacenamiento";  explorar "Azure Database for PostgreSQL" "Storage.*(Data Stored|Storage Data)"
+          echo "== Balanceador estándar";       explorar "Load Balancer" "Standard"
+          echo "== Key Vault";                  explorar "Key Vault" "Standard.*Operations"
+          echo "== Log Analytics";              explorar "Log Analytics" "Analytics Logs.*Ingestion|Data Ingestion"
 
       # ---------- Tráfico de fondo (para llenar el tablero antes de la defensa) ----------
       - name: Tráfico de fondo
