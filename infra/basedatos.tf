@@ -2,6 +2,7 @@
 # El servidor vive dentro de snet-db (subred delegada del módulo de red) y no tiene IP pública.
 # Solo el clúster llega a él por el puerto 5432 (NSG nsg-db).
 
+# Toda la red es meramente Privada y se resolverá de manera interna segun lo requiere la documentación.
 # Zona DNS privada: el nombre del servidor se resuelve a su IP interna (10.20.2.x) dentro de la VNet.
 # Azure exige que termine en .postgres.database.azure.com.
 resource "azurerm_private_dns_zone" "postgres" {
@@ -42,7 +43,7 @@ resource "azurerm_postgresql_flexible_server" "bd" {
   auto_grow_enabled   = false
   zone                = var.zona_bd
 
-  # Respaldos automáticos (restauración a un punto en el tiempo).
+  # Respaldos automáticos.
   backup_retention_days        = var.retencion_respaldos_dias
   geo_redundant_backup_enabled = false
 
@@ -59,6 +60,7 @@ resource "azurerm_postgresql_flexible_server" "bd" {
     active_directory_auth_enabled = false
   }
 
+  # Claude generó esta parte...
   # ---- Cifrado con clave propia (CMK). Desactivado por la limitación L1 ----
   # Azure exige una identidad administrada asignada por el usuario para leer la clave,
   # y el directorio de la UDI no tiene cupo para crearla. Ver docs/limitaciones.md.
