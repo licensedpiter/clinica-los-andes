@@ -8,7 +8,7 @@ on:
       prueba:
         description: "Qué probar"
         type: choice
-        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico, restauracion, diagnostico-monitoreo, cupo-identidad, gasto, accesos, precios, evidencias, defender, correo, simulacro-nodo]
+        options: [resiliencia, autoescalado, alerta-errores, consultas-monitoreo, trafico, restauracion, diagnostico-monitoreo, cupo-identidad, gasto, accesos, precios, evidencias, defender, correo, simulacro-nodo, simulacro-bd]
         default: resiliencia
       minutos:
         description: "Duración del tráfico (solo para 'trafico' y 'alerta-errores')"
@@ -43,7 +43,7 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Conectar al clúster
-        if: inputs.prueba != 'gasto' && inputs.prueba != 'cupo-identidad' && inputs.prueba != 'accesos' && inputs.prueba != 'precios' && inputs.prueba != 'defender' && inputs.prueba != 'correo'
+        if: inputs.prueba != 'gasto' && inputs.prueba != 'cupo-identidad' && inputs.prueba != 'accesos' && inputs.prueba != 'precios' && inputs.prueba != 'defender' && inputs.prueba != 'correo' && inputs.prueba != 'simulacro-bd'
         run: |
           az aks get-credentials -g "$RG" -n "$AKS" --overwrite-existing
           IP=$(kubectl -n "$NS" get service api-citas -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
@@ -441,6 +441,15 @@ jobs:
           kubectl drain "$NODO" --ignore-daemonsets --delete-emptydir-data --timeout=300s
           kubectl get nodes -L topology.kubernetes.io/zone
           kubectl -n "$NS" get pods -o wide
+
+      # ---------- Ensayo de defensa: detener la base de datos (lo resuelve quien está de guardia) ----------
+      - name: Simulacro – base de datos detenida
+        if: inputs.prueba == 'simulacro-bd'
+        run: |
+          PG=$(az postgres flexible-server list -g "$RG" --query "[0].name" -o tsv)
+          echo "== $(date +%H:%M:%S) Se detiene $PG (no se revierte solo)"
+          az postgres flexible-server stop -g "$RG" -n "$PG" -o none
+          az postgres flexible-server show -g "$RG" -n "$PG" --query "{servidor:name, estado:state}" -o table
 
       - name: Tráfico de fondo
         if: inputs.prueba == 'trafico'
