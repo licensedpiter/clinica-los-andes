@@ -4,7 +4,7 @@
 # Uso: instalar.sh <FQDN>
 set -euo pipefail
 FQDN="$1"
-export DEBIAN_FRONTEND=noninteractive COMPOSER_ALLOW_SUPERUSER=1
+export DEBIAN_FRONTEND=noninteractive COMPOSER_ALLOW_SUPERUSER=1 HOME=/root COMPOSER_HOME=/root/.composer
 paso() { echo "== $(date +%H:%M:%S) $*"; }
 
 if [ -f /var/www/pterodactyl/.instalado ]; then paso "Ya estaba instalado"; systemctl --no-pager is-active nginx wings pteroq || true; exit 0; fi
