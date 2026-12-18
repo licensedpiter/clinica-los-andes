@@ -9,12 +9,11 @@ paso() { echo "== $(date +%H:%M:%S) $*"; }
 
 if [ -f /var/www/pterodactyl/.instalado ]; then paso "Ya estaba instalado"; systemctl --no-pager is-active nginx wings pteroq || true; exit 0; fi
 
-paso "Paquetes base y repositorios (PHP 8.3, Redis)"
+paso "Paquetes base y repositorio de PHP 8.3 (Redis viene de Ubuntu)"
 apt-get update -q
 apt-get install -yq software-properties-common curl apt-transport-https ca-certificates gnupg lsb-release
 LC_ALL=C.UTF-8 add-apt-repository -y ppa:ondrej/php
-curl -fsSL https://packages.redis.io/gpg | gpg --dearmor --yes -o /usr/share/keyrings/redis-archive-keyring.gpg
-echo "deb [signed-by=/usr/share/keyrings/redis-archive-keyring.gpg] https://packages.redis.io/deb $(lsb_release -cs) main" > /etc/apt/sources.list.d/redis.list
+rm -f /etc/apt/sources.list.d/redis.list
 apt-get update -q
 apt-get install -yq php8.3 php8.3-{common,cli,gd,mysql,mbstring,bcmath,xml,fpm,curl,zip} mariadb-server nginx tar unzip git redis-server certbot cron
 

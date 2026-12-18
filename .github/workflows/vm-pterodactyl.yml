@@ -58,7 +58,9 @@ jobs:
         run: |
           FQDN=$(az network public-ip show -g "$RG" -n ip-pterodactyl --query dnsSettings.fqdn -o tsv)
           az vm run-command invoke -g "$RG" -n "$VM" --command-id RunShellScript \
-            --scripts @pterodactyl/instalar.sh --parameters "$FQDN" --query "value[].message" -o tsv
+            --scripts @pterodactyl/instalar.sh --parameters "$FQDN" --query "value[].message" -o tsv | tee salida.txt
+          # run-command no devuelve el código de salida del script: se comprueba que llegó al final
+          grep -q "Estado final" salida.txt || { echo "::error::La instalación no terminó; ver el [stderr] arriba"; exit 1; }
 
       - name: Estado
         if: inputs.accion != 'borrar'
