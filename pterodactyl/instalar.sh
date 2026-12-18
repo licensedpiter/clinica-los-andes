@@ -29,7 +29,7 @@ DBPASS=$(openssl rand -hex 24)
 mysql -u root -e "CREATE USER IF NOT EXISTS 'pterodactyl'@'127.0.0.1' IDENTIFIED BY '$DBPASS'; ALTER USER 'pterodactyl'@'127.0.0.1' IDENTIFIED BY '$DBPASS'; CREATE DATABASE IF NOT EXISTS panel; GRANT ALL PRIVILEGES ON panel.* TO 'pterodactyl'@'127.0.0.1' WITH GRANT OPTION; FLUSH PRIVILEGES;"
 
 paso "Configuración del panel"
-cp -n .env.example .env
+[ -f .env ] || cp .env.example .env
 composer install --no-dev --optimize-autoloader --no-interaction -q
 php artisan key:generate --force
 php artisan p:environment:setup -n --author="admin@$FQDN" --url="https://$FQDN" --timezone=America/La_Paz \
@@ -38,7 +38,7 @@ php artisan p:environment:setup -n --author="admin@$FQDN" --url="https://$FQDN" 
 php artisan p:environment:database -n --host=127.0.0.1 --port=3306 --database=panel --username=pterodactyl --password="$DBPASS"
 php artisan migrate --seed --force
 chown -R www-data:www-data /var/www/pterodactyl/*
-(crontab -l 2>/dev/null | grep -v pterodactyl; echo "* * * * * php /var/www/pterodactyl/artisan schedule:run >> /dev/null 2>&1") | crontab -
+echo "* * * * * php /var/www/pterodactyl/artisan schedule:run >> /dev/null 2>&1" | crontab -
 
 cat > /etc/systemd/system/pteroq.service <<'S'
 [Unit]
