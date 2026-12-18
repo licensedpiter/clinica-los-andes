@@ -1,0 +1,80 @@
+# Limpieza final de Azure: inventario de lo que dejó el proyecto en las dos suscripciones y borrado.
+# "inventario" solo lista. "borrar" elimina rg-tfstate, cualquier rg-clinica-* que quede, las
+# definiciones de política del proyecto y, al final, los permisos del service principal del pipeline
+# (después de eso GitHub Actions ya no puede entrar a Azure).
+name: limpieza
+
+on:
+  workflow_dispatch:
+    inputs:
+      accion:
+        type: choice
+        options: [inventario, borrar]
+        default: inventario
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  limpieza:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Inventario
+        run: |
+          SP=$(az ad sp show --id "${{ secrets.AZURE_CLIENT_ID }}" --query id -o tsv 2>/dev/null || az account show --query user.name -o tsv)
+          echo "SP_OBJ=$SP" >> "$GITHUB_ENV"
+          for S in $(az account list --query "[].id" -o tsv); do
+            echo; echo "===== Suscripción $S"
+            echo "-- Grupos de recursos"
+            az group list --subscription "$S" --query "[].{grupo:name, region:location}" -o table
+            echo "-- Recursos en rg-tfstate y rg-clinica-*"
+            az resource list --subscription "$S" --query "[?resourceGroup=='rg-tfstate' || starts_with(resourceGroup, 'rg-clinica')].{grupo:resourceGroup, tipo:type, nombre:name}" -o table
+            echo "-- Definiciones de política propias"
+            az policy definition list --subscription "$S" --query "[?policyType=='Custom'].{nombre:name, titulo:displayName}" -o table
+            echo "-- Presupuestos"
+            az rest --method get --url "https://management.azure.com/subscriptions/$S/providers/Microsoft.Consumption/budgets?api-version=2023-05-01" --query "value[].name" -o tsv || true
+            echo "-- Roles del service principal del pipeline"
+            az role assignment list --subscription "$S" --assignee "${{ secrets.AZURE_CLIENT_ID }}" --all --query "[].{rol:roleDefinitionName, alcance:scope}" -o table
+            echo "-- Key Vaults en borrado temporal"
+            az keyvault list-deleted --subscription "$S" --query "[].{nombre:name, purgaProgramada:properties.scheduledPurgeDate}" -o table || true
+          done
+          echo; echo "Suscripciones visibles para el pipeline: $(az account list --query '[].id' -o tsv | tr '\n' ' ')"
+
+      - name: Borrar
+        if: inputs.accion == 'borrar'
+        run: |
+          for S in $(az account list --query "[].id" -o tsv); do
+            echo; echo "===== Suscripción $S"
+            for G in $(az group list --subscription "$S" --query "[?name=='rg-tfstate' || starts_with(name, 'rg-clinica')].name" -o tsv); do
+              echo "Borrando el grupo $G"
+              az group delete --subscription "$S" -n "$G" --yes
+            done
+            for P in $(az policy definition list --subscription "$S" --query "[?policyType=='Custom' && (contains(name, 'etiquetas') || contains(name, 'clinica'))].name" -o tsv); do
+              echo "Borrando la definición de política $P"
+              az policy definition delete --subscription "$S" -n "$P" || true
+            done
+            az group list --subscription "$S" --query "[].name" -o tsv
+          done
+
+      - name: Quitar los permisos del pipeline (último paso)
+        if: inputs.accion == 'borrar'
+        run: |
+          for S in $(az account list --query "[].id" -o tsv); do
+            # Primero los demás roles; User Access Administrator al final, porque es el que permite borrar roles.
+            for R in $(az role assignment list --subscription "$S" --assignee "${{ secrets.AZURE_CLIENT_ID }}" --all --query "sort_by([], &roleDefinitionName)[?roleDefinitionName!='User Access Administrator'].id" -o tsv); do
+              az role assignment delete --ids "$R" --subscription "$S" || true
+            done
+          done
+          for S in $(az account list --query "[].id" -o tsv); do
+            for R in $(az role assignment list --subscription "$S" --assignee "${{ secrets.AZURE_CLIENT_ID }}" --all --query "[].id" -o tsv); do
+              az role assignment delete --ids "$R" --subscription "$S" || true
+            done
+            echo "Roles que quedan en $S:"; az role assignment list --subscription "$S" --assignee "${{ secrets.AZURE_CLIENT_ID }}" --all -o table 2>&1 || true
+          done
