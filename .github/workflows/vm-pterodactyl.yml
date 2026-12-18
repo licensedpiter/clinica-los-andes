@@ -1,0 +1,89 @@
+# VM Ubuntu 24.04 con IP pública e instalación de Pterodactyl (panel + Wings).
+# El grupo rg-pterodactyl lo crea el titular de la suscripción; el pipeline solo tiene Contributor sobre ese grupo.
+name: vm-pterodactyl
+
+on:
+  workflow_dispatch:
+    inputs:
+      accion:
+        type: choice
+        options: [crear, instalar, estado, apagar, encender, borrar]
+        default: estado
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  RG: rg-pterodactyl
+  VM: vm-pterodactyl
+  REGION: chilecentral
+  TAMANO: Standard_B2s_v2
+  DNS: ptero-clinica-iesai
+
+jobs:
+  vm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Crear la VM, la IP pública y el NSG
+        if: inputs.accion == 'crear'
+        run: |
+          az group show -n "$RG" -o none
+          az network nsg create -g "$RG" -n nsg-pterodactyl -l "$REGION" -o none
+          regla() { az network nsg rule create -g "$RG" --nsg-name nsg-pterodactyl -n "$1" --priority "$2" --access Allow --direction Inbound --protocol "$3" --destination-port-ranges $4 --source-address-prefixes Internet -o none; }
+          regla permitir-http      100 Tcp 80
+          regla permitir-https     110 Tcp 443
+          regla permitir-wings     120 Tcp 8080
+          regla permitir-sftp      130 Tcp 2022
+          regla permitir-juego-tcp 140 Tcp 25565-25575
+          regla permitir-juego-udp 150 Udp 25565-25575
+          # SSH (22) queda cerrado: la administración se hace con "az vm run-command".
+          az network public-ip create -g "$RG" -n ip-pterodactyl -l "$REGION" --sku Standard --allocation-method Static --dns-name "$DNS" -o none
+          az vm create -g "$RG" -n "$VM" -l "$REGION" --size "$TAMANO" \
+            --image Canonical:ubuntu-24_04-lts:server:latest --os-disk-size-gb 64 --storage-sku StandardSSD_LRS \
+            --admin-username ptero --generate-ssh-keys --public-ip-address ip-pterodactyl --nsg nsg-pterodactyl \
+            --tags proyecto=pterodactyl propietario=iesai-rojas -o table
+          az network public-ip show -g "$RG" -n ip-pterodactyl --query "{ip:ipAddress, dominio:dnsSettings.fqdn}" -o table
+
+      - name: Instalar Pterodactyl (10–20 min)
+        if: inputs.accion == 'crear' || inputs.accion == 'instalar'
+        run: |
+          FQDN=$(az network public-ip show -g "$RG" -n ip-pterodactyl --query dnsSettings.fqdn -o tsv)
+          az vm run-command invoke -g "$RG" -n "$VM" --command-id RunShellScript \
+            --scripts @pterodactyl/instalar.sh --parameters "$FQDN" --query "value[].message" -o tsv
+
+      - name: Estado
+        if: inputs.accion != 'borrar'
+        run: |
+          az vm show -d -g "$RG" -n "$VM" --query "{vm:name, tamano:hardwareProfile.vmSize, estado:powerState, ip:publicIps, dominio:fqdns}" -o table || true
+
+      - name: Servicios
+        if: inputs.accion == 'estado'
+        run: |
+          az vm run-command invoke -g "$RG" -n "$VM" --command-id RunShellScript \
+            --scripts "systemctl --no-pager is-active nginx php8.3-fpm mariadb redis-server pteroq docker wings; df -h / | tail -1; free -h | head -2" \
+            --query "value[].message" -o tsv || true
+
+      - name: Apagar (deja de cobrar el cómputo)
+        if: inputs.accion == 'apagar'
+        run: az vm deallocate -g "$RG" -n "$VM"
+
+      - name: Encender
+        if: inputs.accion == 'encender'
+        run: az vm start -g "$RG" -n "$VM"
+
+      - name: Borrar la VM y todo lo del grupo
+        if: inputs.accion == 'borrar'
+        run: |
+          for id in $(az resource list -g "$RG" --query "[?type=='Microsoft.Compute/virtualMachines'].id" -o tsv); do az vm delete --ids "$id" --yes; done
+          az resource list -g "$RG" --query "[].id" -o tsv | xargs -r -n1 az resource delete --ids || true
+          az resource list -g "$RG" --query "[].id" -o tsv | xargs -r -n1 az resource delete --ids || true
+          az resource list -g "$RG" -o table
