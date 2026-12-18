@@ -60,7 +60,11 @@ jobs:
               echo "Borrando la definición de política $P"
               az policy definition delete --subscription "$S" -n "$P" || true
             done
-            az group list --subscription "$S" --query "[].name" -o tsv
+            if az rest --method get --url "https://management.azure.com/subscriptions/$S/providers/Microsoft.Consumption/budgets/presupuesto-clinica-los-andes?api-version=2023-05-01" -o none 2>/dev/null; then
+              echo "Borrando el presupuesto presupuesto-clinica-los-andes"
+              az rest --method delete --url "https://management.azure.com/subscriptions/$S/providers/Microsoft.Consumption/budgets/presupuesto-clinica-los-andes?api-version=2023-05-01" || true
+            fi
+            echo "Grupos que quedan:"; az group list --subscription "$S" --query "[].name" -o tsv
           done
 
       - name: Quitar los permisos del pipeline (último paso)
